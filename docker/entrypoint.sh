@@ -15,6 +15,7 @@ case "${1:-build}" in
       --image /src/tests/fixtures/demo_screenshot.png --editor-image /src/tests/fixtures/demo_screenshot.png \
       --editor-shot /src/dist/editor.png \
       --strip-image /src/tests/fixtures/fake_photo_metadata.jpg --strip-shot /src/dist/strip.png \
-      --batch-dir /src/tests/fixtures/batch --batch-shot /src/dist/batch.png ${LAUNDROMAT_FACE_IMAGE:+--expect-faces 1} ;;
+      --batch-dir /src/tests/fixtures/batch --batch-shot /src/dist/batch.png \
+      --archive-zip /src/tests/fixtures/archive.zip --archive-shot /src/dist/archive.png ${LAUNDROMAT_FACE_IMAGE:+--expect-faces 1} ;;
   *) echo "unknown mode" >&2; exit 2 ;;
 esac

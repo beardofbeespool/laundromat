@@ -268,6 +268,7 @@ def main():
         shot, editor_img, editor_shot = arg("--shot"), arg("--editor-image"), arg("--editor-shot")
         strip_img, strip_shot = arg("--strip-image"), arg("--strip-shot")
         batch_dir, batch_shot = arg("--batch-dir"), arg("--batch-shot")
+        archive_zip, archive_shot = arg("--archive-zip"), arg("--archive-shot")
         expect_faces = int(arg("--expect-faces") or 0)
         state = {"good": True}
 
@@ -300,6 +301,55 @@ def main():
                     finish()
                 page.runJavaScript(js, cb)
             QTimer.singleShot(15000, check_editor)
+
+        def archive_stage(next_stage):
+            """The user's real case: drop a photo-library .zip. The page opens it, strips the photos, writes <name>.clean.zip."""
+            import base64
+            import zipfile
+            import strip as _strip
+            with open(archive_zip, "rb") as fh:
+                b64 = base64.b64encode(fh.read()).decode()
+            page.runJavaScript("(function(){var b=atob('%s'),u=new Uint8Array(b.length);for(var i=0;i<b.length;i++)u[i]=b.charCodeAt(i);"
+                               "handleFiles([new File([u],'immich-fake.zip',{type:'application/zip'})])})()" % b64)
+            res = {}
+
+            def after_run():
+                zips = [s for s in SAVES if s.endswith("immich-fake.clean.zip")]
+                ok_ = True
+                d1 = res.get("open", {})
+                print("archive dropped: strip dialog opened with an archive summary:", "yes" if d1.get("open") and d1.get("arc") == "block" and "6 photos" in d1.get("text", "") else "NO",
+                      "|", d1.get("text", "").replace("\n", " ")[:150])
+                ok_ = ok_ and d1.get("open") and d1.get("arc") == "block" and "6 photos" in d1.get("text", "") and "NOT be in the output" in d1.get("text", "")
+                d2 = res.get("done", {})
+                print("archive result: %s" % d2.get("sum", "").replace("\n", " ")[:170])
+                try:
+                    z = zipfile.ZipFile(zips[0])
+                    names = z.namelist()
+                    clean = all(not _strip.inspect(z.read(n))["found"] for n in names)
+                    arc_ok = z.testzip() is None and len(names) == 6 and all(n.startswith("library/2015/") and ".clean." in n for n in names) and clean and \
+                        not any(n.endswith((".json", ".mp4", ".heic")) or "MACOSX" in n for n in names)
+                    print("archive output on disk: %d photos, CRC ok, folders kept, all clean, sidecar/video/heic/junk left out: %s" % (len(names), "yes" if arc_ok else "NO"))
+                except Exception as e:
+                    arc_ok = False
+                    print("archive output on disk: NO (%s)" % type(e).__name__)
+                ok_ = ok_ and arc_ok and "NOT in the output" in d2.get("sum", "")
+                if archive_shot:
+                    print("archive screenshot:", "saved" if view.grab().save(archive_shot) else "FAILED")
+                state["good"] = state["good"] and ok_
+                page.runJavaScript("document.getElementById('sp-done').click();0")
+                QTimer.singleShot(400, next_stage)
+
+            def run_it():
+                page.runJavaScript("document.getElementById('strip-go').click();0")
+                QTimer.singleShot(9000, lambda: page.runJavaScript(
+                    "JSON.stringify({sum:document.getElementById('spsum').innerText,done:document.getElementById('sp-done').style.display})",
+                    lambda raw: (res.__setitem__("done", json.loads(raw)), after_run())))
+
+            def probe_open():
+                page.runJavaScript("JSON.stringify({open:document.getElementById('stripdlg').open,arc:document.getElementById('striparc').style.display,"
+                                   "text:document.getElementById('striparctext').innerText,count:document.getElementById('stripcount').innerText})",
+                                   lambda raw: (res.__setitem__("open", json.loads(raw)), run_it()))
+            QTimer.singleShot(5000, probe_open)
 
         def batch_stage(next_stage):
             """Drop a folder of photos through the real page: strip to ONE ZIP, then to individual files; verify what landed on disk."""
@@ -351,7 +401,7 @@ def main():
                     print("batch screenshot:", "saved" if view.grab().save(batch_shot) else "FAILED")
                 state["good"] = state["good"] and ok_
                 page.runJavaScript("document.getElementById('sp-done').click();0")
-                QTimer.singleShot(400, next_stage)
+                QTimer.singleShot(400, (lambda: archive_stage(next_stage)) if archive_zip else next_stage)
 
             def second():
                 page.runJavaScript("document.getElementById('sp-done').click();openStrip(window.__bf);0")

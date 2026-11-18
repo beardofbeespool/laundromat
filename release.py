@@ -172,16 +172,26 @@ def main():
     notes = re.search(r"## %s\n(.*?)(?=\n## |\Z)" % re.escape(ver), open(os.path.join(R, "CHANGELOG.md")).read(), re.S)
     body = (notes.group(1).strip() if notes else "Laundromat " + ver) + "\n\nAppImage: run with `--appimage-extract-and-run` if FUSE is missing. Verify with the attached .sha256."
     code, rel = api(base, hdr, "GET", "/repos/%s/%s/releases/tags/%s" % (owner, REPO, tag))
+    have = set()
     if code == 200:
-        if not force:
-            die("a release for %s already exists (use --force to replace it)" % tag)
-        api(base, hdr, "DELETE", "/repos/%s/%s/releases/%d" % (owner, REPO, rel["id"]))
-        print("deleted the existing release (--force)")
-    code, rel = api(base, hdr, "POST", "/repos/%s/%s/releases" % (owner, REPO),
-                    {"tag_name": tag, "name": "Laundromat " + ver, "body": body, "draft": False, "prerelease": False})
-    if code not in (200, 201):
-        die("could not create the release (HTTP %d: %s)" % (code, (rel or {}).get("message", "no message")))
+        have = {a["name"] for a in rel.get("assets", [])}
+        wanted = {os.path.basename(app), os.path.basename(app) + ".sha256"}
+        if force:
+            api(base, hdr, "DELETE", "/repos/%s/%s/releases/%d" % (owner, REPO, rel["id"]))
+            print("deleted the existing release (--force)")
+            code, have = 404, set()
+        elif wanted <= have:
+            die("a complete release for %s already exists (use --force to replace it)" % tag)
+        else:  # an earlier run was interrupted after creating the release: finish it instead of failing
+            print("resuming an interrupted release: %d of %d assets already attached" % (len(have & wanted), len(wanted)))
+    if code != 200:
+        code, rel = api(base, hdr, "POST", "/repos/%s/%s/releases" % (owner, REPO),
+                        {"tag_name": tag, "name": "Laundromat " + ver, "body": body, "draft": False, "prerelease": False})
+        if code not in (200, 201):
+            die("could not create the release (HTTP %d: %s)" % (code, (rel or {}).get("message", "no message")))
     for f in (app, app + ".sha256"):
+        if os.path.basename(f) in have:
+            continue
         u = "%s/api/v1/repos/%s/%s/releases/%d/assets?name=%s" % (base, owner, REPO, rel["id"], urllib.parse.quote(os.path.basename(f)))
         c = curl_upload(hdr, u, f)
         if c not in ("200", "201"):

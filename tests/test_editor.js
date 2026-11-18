@@ -72,3 +72,40 @@ if (fail) process.exitCode = 1;
     if (f4) process.exitCode = 1;
   });
 }
+
+// ---- ZIP READER (from the page): archives written by PYTHON (stored + deflate, folders, UTF-8 names, empty file) must read back byte-exact
+{
+  const cp = require("child_process"), os = require("os"), fsx = require("fs"), pth = require("path"), crypto = require("crypto");
+  const src5 = [grab(/async function readZipDir\([\s\S]*?\n  return out\}\n/), grab(/async function zipEntryBytes\([\s\S]*?unsupported ZIP compression method "\+en\.method\)\}\n/)].join("\n");
+  const { readZipDir, zipEntryBytes } = new Function(src5 + "; return {readZipDir, zipEntryBytes};")();
+  let f5 = 0; const ok5 = (c, m) => { console.log((c ? "ok   " : "FAIL ") + m); if (!c) f5 = 1; };
+  const zp = pth.join(os.tmpdir(), "lm_read_test.zip");
+  const py = `
+import zipfile, hashlib, json, sys
+z = zipfile.ZipFile(sys.argv[1], "w")
+big = bytes((i * 31 + (i >> 8)) & 255 for i in range(250000))
+txt = ("hello archive " * 5000).encode()
+z.writestr("library/2015/IMG_0001.jpg", big, compress_type=zipfile.ZIP_STORED)
+z.writestr("library/2015/notes.txt", txt, compress_type=zipfile.ZIP_DEFLATED)
+z.writestr("ünï/日本.json", b'{"a": 1}', compress_type=zipfile.ZIP_DEFLATED)
+z.writestr("empty.bin", b"", compress_type=zipfile.ZIP_STORED)
+z.writestr("dir/", b"")
+z.close()
+print(json.dumps({n: hashlib.sha256(d).hexdigest() for n, d in {"library/2015/IMG_0001.jpg": big, "library/2015/notes.txt": txt, "ünï/日本.json": b'{"a": 1}', "empty.bin": b""}.items()}))`;
+  const r = cp.spawnSync("python3", ["-I", "-c", py, zp], { encoding: "utf8" });
+  const want = JSON.parse(r.stdout || "{}");
+  (async () => {
+    const file = new File([fsx.readFileSync(zp)], "t.zip");
+    const ents = await readZipDir(file);
+    ok5(ents.length === 5 && ents.filter(e => e.dir).length === 1, "reads the central directory of a Python-made ZIP (5 entries, 1 folder)");
+    let all = true;
+    for (const en of ents.filter(e => !e.dir)) {
+      const u8 = await zipEntryBytes(file, en);
+      all = all && crypto.createHash("sha256").update(u8).digest("hex") === want[en.name];
+    }
+    ok5(all, "stored AND deflated entries (incl. UTF-8 names and an empty file) extract byte-exact");
+    ok5(Object.keys(want).every(n => ents.some(e => e.name === n)), "UTF-8 entry names are decoded correctly");
+    try { await readZipDir(new File([new Uint8Array(100)], "x.zip")); ok5(false, "garbage accepted"); } catch (e) { ok5(/not a readable ZIP/.test(e.message), "a file that is not a ZIP gets a clear error"); }
+    if (f5) process.exitCode = 1;
+  })();
+}

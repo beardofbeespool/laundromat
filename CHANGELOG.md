@@ -2,6 +2,19 @@
 
 Versioning: semver. Every release = a commit, an annotated `vX.Y.Z` tag, and an AppImage (+ sha256) attached to the Gitea release.
 
+## 0.3.2
+- New: **ZIP archives** (e.g. a photo-library export). Drop a .zip on the window: it is opened in place, the photos inside are stripped (folder structure
+  kept) and written to `<name>.clean.zip`; your original is never touched. Stored and deflated entries, UTF-8 names. Everything that is not a photo
+  (videos, .json/.xmp sidecars, HEIC and other unsupported photo formats) is LEFT OUT of the output by default and listed in the dialog and the summary
+  ("NOT in the output (not cleaned)"), because those files can carry GPS and dates; a tickbox copies them in UNCHANGED if you really want that.
+  macOS/Windows bookkeeping files (__MACOSX, ._*, .DS_Store, Thumbs.db) are ignored. CLI: `laundromat strip archive.zip [--include-other]`
+  (zip-slip names are neutralised, size cap per entry, corrupt zips rejected).
+- Fix: dropping a .zip printed "too big for the browser view; use `laundromat wash`" (the app treated it as a text file). Other oversized binaries now say
+  "not a photo or a text file (unsupported type)".
+- Release script: resumes an interrupted release (release exists but assets missing) instead of refusing.
+- Tests: CLI archive suite (zip-slip, collisions, sidecars, include-other, corrupt), the page's ZIP reader checked against Python-made archives under Node,
+  and a container stage that drops a fake photo-library .zip on the real window and inspects the .clean.zip on disk.
+
 ## 0.3.1
 - New: **batch metadata stripping** from the main interface. Action "p: strip a whole folder of photos..." (folder picker), you can also DRAG a folder
   (or many photos) onto the window (folders are expanded recursively, relative paths kept), and "s: strip metadata (pick photos)..." takes many files.

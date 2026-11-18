@@ -5,7 +5,7 @@
     some-command | laundromat wash [--strict]  stdin -> stdout filter (exit 3 withheld, 4 = flagged: redacted but review it)
     laundromat wash FILE... [-r] [-o DIR]      writes NAME.clean.EXT next to (or into DIR); never in place
     laundromat blacklist add-stdin|add|check|remove|count   shared hashed blacklist (replaces pii-blacklist)
-    laundromat strip FILE... [--level everything|privacy|location|custom] [--inspect]   metadata only, JPEG/PNG pixels untouched
+    laundromat strip FILE|ARCHIVE.zip... [--level ...] [--inspect]   metadata only, JPEG/PNG pixels untouched (.zip -> .clean.zip)
     laundromat check                           self-test the engine, OCR and canary
 
 Self-hosting on a LAN: `serve --host 0.0.0.0` REQUIRES LAUNDROMAT_PASSWORD (HTTP basic auth, any username).
@@ -208,6 +208,92 @@ def cmd_wash(a):
     return rc
 
 
+_IMG_EXT = {".jpg", ".jpeg", ".jpe", ".png", ".webp", ".tif", ".tiff", ".gif", ".bmp"}
+_MAX_ENTRY = 600 * 1024 * 1024   # refuse absurd entries (zip bombs)
+
+
+def _is_junk(name):
+    """macOS/Windows bookkeeping files that ride along in archives: ignored (neither cleaned nor counted as 'other')."""
+    base = name.replace("\\", "/").split("/")[-1]
+    return name.startswith("__MACOSX/") or base.startswith("._") or base in (".DS_Store", "Thumbs.db", "desktop.ini")
+
+
+def _safe_member(name):
+    parts = [p for p in name.replace("\\", "/").split("/") if p and p not in (".", "..")]
+    return "/".join(parts)
+
+
+def strip_archive(path, a, remove):
+    """photos.zip -> photos.clean.zip. Photos are stripped (folder structure kept); everything else is left OUT unless --include-other."""
+    import collections
+    import strip
+    import zipfile
+    dest = os.path.join(a.output or os.path.dirname(os.path.abspath(path)),
+                        os.path.splitext(os.path.basename(path))[0] + ".clean.zip")
+    if os.path.exists(dest) and not a.force:
+        print("EXISTS   %s (use --force)" % dest, file=sys.stderr)
+        return 1
+    if a.output:
+        os.makedirs(a.output, exist_ok=True)
+    skipped, st = collections.Counter(), {"ok": 0, "warn": 0, "err": 0, "copied": 0, "bin": 0, "bout": 0, "junk": 0}
+    tmp = dest + ".part"
+    with zipfile.ZipFile(path) as zin, zipfile.ZipFile(tmp, "w", zipfile.ZIP_STORED) as zout:
+        used = set()
+
+        def unique(n):
+            base, ext = os.path.splitext(n)
+            cand, k = n, 1
+            while cand.lower() in used:
+                cand = "%s (%d)%s" % (base, k, ext)
+                k += 1
+            used.add(cand.lower())
+            return cand
+        for info in zin.infolist():
+            if info.is_dir():
+                continue
+            if _is_junk(info.filename):
+                st["junk"] += 1
+                continue
+            name = _safe_member(info.filename)
+            ext = os.path.splitext(name)[1].lower()
+            enc = bool(info.flag_bits & 1)
+            if ext in _IMG_EXT and not enc:
+                if info.file_size > _MAX_ENTRY:
+                    print("SKIPPED  %s: entry too large" % info.filename, file=sys.stderr)
+                    st["err"] += 1
+                    continue
+                try:
+                    data = zin.read(info)
+                    out, e, rep = strip.strip(data, level=a.level, remove=remove, keep_orientation=not a.drop_orientation,
+                                              keep_icc=not a.drop_icc)
+                    zout.writestr(unique(os.path.splitext(name)[0] + ".clean." + e), out)
+                    st["bin"] += rep["bytes_in"]
+                    st["bout"] += rep["bytes_out"]
+                    if rep["verified"]:
+                        st["ok"] += 1
+                    else:
+                        st["warn"] += 1
+                        print("WARNING  %s: could not verify it is clean (%s)" % (info.filename, ", ".join(rep["leftover"])), file=sys.stderr)
+                except (ValueError, zipfile.BadZipFile, RuntimeError) as e:
+                    st["err"] += 1
+                    print("SKIPPED  %s: %s" % (info.filename, e), file=sys.stderr)
+            elif a.include_other and not enc and info.file_size <= _MAX_ENTRY:
+                zout.writestr(unique(name), zin.read(info), compress_type=zipfile.ZIP_DEFLATED)
+                st["copied"] += 1
+            else:
+                skipped[ext or "(no extension)"] += 1
+    os.replace(tmp, dest)
+    print("stripped %s -> %s\n         %d photo(s) stripped and verified clean, %d not verified, %d failed; %d -> %d bytes" % (
+        path, dest, st["ok"], st["warn"], st["err"], st["bin"], st["bout"]))
+    if st["copied"]:
+        print("         %d other file(s) copied UNCHANGED (not cleaned)" % st["copied"])
+    if skipped:
+        print("         NOT in the output (not cleaned): " + ", ".join("%s x%d" % kv for kv in skipped.most_common()))
+    if st["junk"]:
+        print("         ignored %d bookkeeping file(s) (__MACOSX, ._*, .DS_Store, Thumbs.db)" % st["junk"])
+    return 4 if (st["warn"] or st["err"]) else 0
+
+
 def cmd_strip(a):
     """Strip metadata only: no OCR, no face detection, no pixel changes for JPEG/PNG."""
     import strip
@@ -225,6 +311,22 @@ def cmd_strip(a):
     rc = 0
     for f in files:
         if ".clean." in os.path.basename(f):
+            continue
+        if f.lower().endswith(".zip"):
+            import zipfile
+            if not zipfile.is_zipfile(f):
+                print("SKIPPED  %s: not a readable ZIP" % f, file=sys.stderr)
+                rc = rc or 1
+                continue
+            if a.inspect:
+                with zipfile.ZipFile(f) as z:
+                    real = [i for i in z.infolist() if not i.is_dir() and not _is_junk(i.filename)]
+                    photos = [i for i in real if os.path.splitext(i.filename)[1].lower() in _IMG_EXT]
+                    others = [i for i in real if i not in photos]
+                    junk = sum(1 for i in z.infolist() if not i.is_dir() and _is_junk(i.filename))
+                print("%s: %d photo(s), %d other file(s)%s" % (f, len(photos), len(others), (", %d junk file(s) ignored" % junk) if junk else ""))
+                continue
+            rc = rc or strip_archive(f, a, remove)
             continue
         try:
             with open(f, "rb") as fh:
@@ -306,6 +408,7 @@ def main(argv):
     st.add_argument("--drop-orientation", action="store_true", help="bake the rotation into the pixels (re-encodes JPEG)")
     st.add_argument("--drop-icc", action="store_true", help="also remove the color profile")
     st.add_argument("--inspect", action="store_true", help="only list what metadata each file contains")
+    st.add_argument("--include-other", action="store_true", help="for .zip input: also copy non-photo files UNCHANGED into the output (not cleaned)")
     st.add_argument("-r", "--recursive", action="store_true")
     st.add_argument("-o", "--output")
     st.add_argument("--force", action="store_true")

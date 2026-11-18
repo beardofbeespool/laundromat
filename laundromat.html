@@ -235,6 +235,8 @@ input[type=color]{width:52px;height:30px;padding:0;border:1px solid var(--acc);b
   <div id="stripsetup">
     <h3>strip metadata <span id="stripcount" class="note"></span></h3>
     <div id="stripfiles" class="note" style="max-height:120px;overflow:auto;margin-bottom:8px"></div>
+    <div id="striparc" class="grp" style="display:none"><div class="gt">archive contents</div><div id="striparctext" class="note"></div>
+      <label style="display:block;margin-top:6px"><input type="checkbox" id="incother"> also put the other files in the output ZIP, <b>unchanged</b> <span class="note">NOT cleaned: videos and sidecar files (.json, .xmp) can contain GPS and dates</span></label></div>
     <div class="grp"><div class="gt">how much to remove</div>
       <label style="display:block"><input type="radio" name="slevel" value="everything" checked> <b>everything</b> <span class="note">(default) GPS, dates, camera, serial numbers, owner, software, maker data, exposure, XMP, IPTC, comments</span></label>
       <label style="display:block"><input type="radio" name="slevel" value="privacy"> <b>privacy</b> <span class="note">everything identifying or locating; keeps exposure settings (ISO, aperture, shutter)</span></label>
@@ -517,18 +519,56 @@ function choose(mode){const f=choiceFiles;if($("ch-remember").checked){imgMode=m
   $("imgchoice").close();routeImages(f,mode)}
 $("ch-edit").onclick=()=>choose("edit");$("ch-strip").onclick=()=>choose("strip");$("ch-cancel").onclick=()=>$("imgchoice").close();
 function handleFiles(list,forced){
-  const imgs=[];
+  const imgs=[],zips=[];
   for(const f of list){
     if(f.type.startsWith("image/")){imgs.push(f)}
-    else if(f.size>8e6){log(f.name+": too big for the browser view; use `laundromat wash` on the CLI","w")}
+    else if(/\.zip$/i.test(f.name)||/zip/.test(f.type)){zips.push(f)}
+    else if(f.size>8e6){f.slice(0,4096).arrayBuffer().then(b=>{const bin=new Uint8Array(b).includes(0);log(f.name+(bin?": not a photo or a text file (unsupported type), skipped. Photos and .zip archives of photos are supported.":": too big for the text view (8 MB); use `laundromat wash` on the CLI"),"w")})}
     else{const r=new FileReader();r.onload=()=>{const t=String(r.result);
         if(t.includes("\u0000")||t.includes("�")&&t.split("�").length>20){log(f.name+": not a text file, skipped","w");return}
         if(wins.length===1&&!wins[0].text&&wins[0].name==="scratch"){wins[0]={name:f.name,text:t};cur=0;$("ta").value=t;renderWins();preview(true)}else newWin(f.name,t);
         checkWin(wins[cur]);
         log("loaded "+f.name+" ("+t.length+" chars)")};r.readAsText(f)}
   }
-  routeImages(imgs,forced);
+  if(zips.length){Promise.all(zips.map(expandZip)).then(r=>{const photos=r.flat();if(photos.length||imgs.length)routeImages(imgs.concat(photos),"strip");else{log("no photos found in the archive(s); nothing to strip","w");archiveInfo=[]}})}
+  else routeImages(imgs,forced);
 }
+/* ---------- ZIP reader (stored + deflate, no libraries). Entries are read lazily from the File, so a big archive stays cheap ---------- */
+async function readZipDir(file){
+  const tail=new Uint8Array(await file.slice(Math.max(0,file.size-66000),file.size).arrayBuffer()),dv=new DataView(tail.buffer);
+  let e=-1;for(let i=tail.length-22;i>=0;i--){if(dv.getUint32(i,true)===0x06054b50){e=i;break}}
+  if(e<0)throw new Error("not a readable ZIP (no end-of-archive record)");
+  const cdSize=dv.getUint32(e+12,true),cdOff=dv.getUint32(e+16,true);
+  if(dv.getUint16(e+10,true)===0xFFFF||cdSize===0xFFFFFFFF||cdOff===0xFFFFFFFF)throw new Error("ZIP64 archives (over 4 GB) are not supported in the window yet; use: laundromat strip archive.zip");
+  const cd=new DataView(await file.slice(cdOff,cdOff+cdSize).arrayBuffer()),u8=new Uint8Array(cd.buffer),dec=new TextDecoder("utf-8"),out=[];let p=0;
+  while(p+46<=cd.byteLength&&cd.getUint32(p,true)===0x02014b50){
+    const flags=cd.getUint16(p+8,true),method=cd.getUint16(p+10,true),csize=cd.getUint32(p+20,true),usize=cd.getUint32(p+24,true),nl=cd.getUint16(p+28,true),xl=cd.getUint16(p+30,true),cl=cd.getUint16(p+32,true),lho=cd.getUint32(p+42,true);
+    const name=dec.decode(u8.subarray(p+46,p+46+nl));out.push({name,method,csize,usize,lho,enc:!!(flags&1),dir:name.endsWith("/")});p+=46+nl+xl+cl}
+  return out}
+async function zipEntryBytes(file,en){
+  const lh=new DataView(await file.slice(en.lho,en.lho+30).arrayBuffer());
+  if(lh.getUint32(0,true)!==0x04034b50)throw new Error("corrupt entry header");
+  const start=en.lho+30+lh.getUint16(26,true)+lh.getUint16(28,true),blob=file.slice(start,start+en.csize);
+  if(en.method===0)return new Uint8Array(await blob.arrayBuffer());
+  if(en.method===8)return new Uint8Array(await new Response(blob.stream().pipeThrough(new DecompressionStream("deflate-raw"))).arrayBuffer());
+  throw new Error("unsupported ZIP compression method "+en.method)}
+async function zipB64(f){const u=await zipEntryBytes(f.__zip,f.__entry);let s="";for(let i=0;i<u.length;i+=32768)s+=String.fromCharCode.apply(null,u.subarray(i,i+32768));return btoa(s)}
+const IMG_OK=/\.(jpe?g|png|webp|tiff?|gif|bmp)$/i,IMG_UNSUP=/\.(heic|heif|avif|dng|cr2|nef|arw|orf|rw2|raw)$/i;
+let archiveInfo=[];
+async function expandZip(file){ /* -> pseudo-files for the photos inside; remembers everything else so the dialog can list it */
+  log("reading "+file.name+" ...");
+  let ents;try{ents=await readZipDir(file)}catch(e){log(file.name+": "+e.message,"e");return[]}
+  const photos=[],others=[],unsup=[];let junk=0;
+  for(const en of ents){if(en.dir)continue;
+    if(/^__MACOSX\//.test(en.name)||/(^|\/)(\._[^/]*|\.DS_Store|Thumbs\.db|desktop\.ini)$/.test(en.name)){junk++;continue}   /* bookkeeping files: ignored, not counted */
+    if(en.enc){others.push(en);continue}
+    if(IMG_OK.test(en.name))photos.push({name:en.name.split("/").pop(),__path:en.name,__zip:file,__entry:en,size:en.usize,type:"image/x"});
+    else if(IMG_UNSUP.test(en.name))unsup.push(en);else others.push(en)}
+  archiveInfo.push({file,name:file.name,photos:photos.length,others,unsup,junk});
+  log(file.name+": "+photos.length+" photo(s), "+others.length+" other file(s), "+unsup.length+" photo(s) in formats that cannot be stripped yet",photos.length?"g":"w");
+  return photos}
+function tallyExt(list){const t={};for(const en of list){const m=en.name.match(/\.[^./]+$/);const k=m?m[0].toLowerCase():"(no extension)";t[k]=(t[k]||0)+1}return Object.keys(t).sort((a,b)=>t[b]-t[a]).map(k=>k+" ×"+t[k]).join(", ")}
+
 /* ---------- minimal ZIP writer (STORE: JPEG/PNG do not compress), UTF-8 names, no libraries ---------- */
 const CRC_T=(()=>{const t=new Uint32Array(256);for(let n=0;n<256;n++){let c=n;for(let k=0;k<8;k++)c=c&1?0xEDB88320^(c>>>1):c>>>1;t[n]=c>>>0}return t})();
 function crc32(u8){let c=0xFFFFFFFF;for(let i=0;i<u8.length;i++)c=CRC_T[(c^u8[i])&255]^(c>>>8);return(c^0xFFFFFFFF)>>>0}
@@ -547,7 +587,7 @@ function makeZip(entries){
 function fmtBytes(n){return n>=1048576?(n/1048576).toFixed(1)+" MB":n>=1024?(n/1024).toFixed(0)+" KB":n+" B"}
 
 /* ---------- strip metadata only ---------- */
-let stripOpts=null,stripFiles=[];
+let stripOpts=null,stripFiles=[],stripArchives=[];
 function curLevel(){return document.querySelector("input[name=slevel]:checked").value}
 function checkedCats(){return[...document.querySelectorAll("#scats input:checked")].map(i=>i.dataset.cat)}
 function savePrefs(){lsSet("stripPrefs",JSON.stringify({level:curLevel(),remove:checkedCats(),keepOri:$("keepori").checked,keepIcc:$("keepicc").checked,out:(document.querySelector("input[name=sout]:checked")||{}).value}))}
@@ -563,8 +603,13 @@ async function openStrip(files){
   $("keepori").checked=pr.keepOri!==false;$("keepicc").checked=pr.keepIcc!==false;
   applyLevel();if(lv==="custom"&&pr.remove){const s=new Set(pr.remove);document.querySelectorAll("#scats input").forEach(b=>b.checked=s.has(b.dataset.cat))}
   stripOpts.categories.forEach(c=>{$("f-"+c.id).textContent=""});
+  stripArchives=archiveInfo;archiveInfo=[];
   $("stripsetup").style.display="block";$("stripprog").style.display="none";
-  const om=pr.out||(window.__NATIVE__?"files":"zip");document.querySelector("input[name=sout][value="+(files.length>1?om:"files")+"]").checked=true;
+  const om=stripArchives.length?"zip":(pr.out||(window.__NATIVE__?"files":"zip"));document.querySelector("input[name=sout][value="+(files.length>1?om:"files")+"]").checked=true;
+  $("striparc").style.display=stripArchives.length?"block":"none";$("incother").checked=false;
+  if(stripArchives.length){$("striparctext").innerHTML=stripArchives.map(a=>"<div><b>"+esc(a.name)+"</b>: "+a.photos+" photo"+(a.photos===1?"":"s")+" will be stripped"+
+      (a.others.length?"<br>· "+a.others.length+" other file"+(a.others.length===1?"":"s")+" ("+esc(tallyExt(a.others))+") <b>will NOT be in the output</b> unless you tick the box below":"")+
+      (a.unsup.length?"<br>· "+a.unsup.length+" photo"+(a.unsup.length===1?"":"s")+" in formats that cannot be stripped yet ("+esc(tallyExt(a.unsup))+"): same, not cleaned":"")+(a.junk?"<br>· "+a.junk+" bookkeeping file"+(a.junk===1?"":"s")+" (__MACOSX, .DS_Store, ...) ignored":"")+"</div>").join("")}
   $("stripcount").textContent="("+files.length+" file"+(files.length>1?"s":"")+")";$("stripfiles").textContent="looking inside the file(s)…";$("stripdlg").showModal();
   const lines=[],tot={};
   for(const f of files.slice(0,40)){try{const r=await api("/api/image/inspect",{data:await readB64(f)});
@@ -587,7 +632,8 @@ $("strip-go").onclick=async()=>{
   $("stripsetup").style.display="none";$("stripprog").style.display="block";$("sp-stop").style.display="inline-block";$("sp-stop").disabled=false;$("sp-stop").textContent="stop";$("sp-done").style.display="none";
   $("splist").innerHTML="";$("spsum").innerHTML="";$("spfill").style.width="0";$("spcount").textContent="(0 of "+files.length+")";
   if(window.__NATIVE__&&mode==="files"&&files.length>1){try{await api("/native/batch",{on:true});log("batch: choose a folder once; the rest save there automatically","w")}catch(e){}}
-  const zip=[],used=new Set(),st={done:0,ok:0,warn:0,err:0,bin:0,bout:0,found:{}};
+  const zip=[],used=new Set(),st={done:0,ok:0,warn:0,err:0,bin:0,bout:0,found:{},copied:0};
+  const addZip=(nm0,bytes)=>{let nm=safeZipPath(nm0),n=1;while(used.has(nm.toLowerCase())){nm=safeZipPath(nm0).replace(/(\.[^./]*)$/," ("+(n++)+")$1")}used.add(nm.toLowerCase());zip.push({name:nm,bytes})};
   const row=(cls,text,title)=>{const d=document.createElement("div");d.className=cls;d.textContent=text;if(title)d.title=title;$("splist").appendChild(d);$("splist").scrollTop=1e9};
   const short=a=>a.length>3?a.slice(0,3).join(", ")+" +"+(a.length-3)+" more":(a.join(", ")||"nothing to remove");
   for(let i=0;i<files.length;i++){
@@ -596,7 +642,7 @@ $("strip-go").onclick=async()=>{
     try{const r=await api("/api/image/strip",{data:await readB64(f),level:lv,remove:rm,keep_orientation:ko,keep_icc:ki}),p=r.report;
       const bin=atob(r.b64),u=new Uint8Array(bin.length);for(let k=0;k<bin.length;k++)u[k]=bin.charCodeAt(k);
       const rel=label.replace(/\.[^./]*$/,"")+".clean."+r.ext;
-      if(mode==="zip"){let nm=safeZipPath(rel),n=1;while(used.has(nm.toLowerCase())){nm=safeZipPath(rel).replace(/(\.[^./]*)$/," ("+(n++)+")$1")}used.add(nm.toLowerCase());zip.push({name:nm,bytes:u})}
+      if(mode==="zip"){addZip(rel,u)}
       else download(f.name.replace(/\.[^.]*$/,"")+".clean."+r.ext,new Blob([u],{type:r.mime}));
       st.bin+=p.bytes_in;st.bout+=p.bytes_out;for(const k in p.found)st.found[k]=(st.found[k]||0)+1;
       const what=short(p.removed)+" · "+fmtBytes(p.bytes_in)+" → "+fmtBytes(p.bytes_out)+(p.lossless?"":" · re-encoded");
@@ -605,12 +651,17 @@ $("strip-go").onclick=async()=>{
       log(f.name+": "+(p.verified?"verified clean":"NOT VERIFIED")+" | removed "+(p.removed.join(", ")||"nothing"),p.verified?"g":"w")}
     catch(e){st.err++;row("spe","✗ "+label+"  —  "+e.message);log(f.name+": "+e.message,"e")}
     st.done++;$("spfill").style.width=Math.round(100*st.done/files.length)+"%";$("spcount").textContent="("+st.done+" of "+files.length+")"}
+  if(mode==="zip"&&$("incother").checked&&!stripStop){for(const a of stripArchives){for(const en of a.others.concat(a.unsup)){
+      if(en.enc){row("spw","⚠ "+en.name+"  —  encrypted entry, not copied");continue}
+      try{addZip(en.name,await zipEntryBytes(a.file,en));st.copied++}catch(e){row("spw","⚠ could not copy "+en.name+"  —  "+e.message)}}}
+    if(st.copied)row("spw","↪ "+st.copied+" other file(s) copied UNCHANGED (not cleaned)")}
+  const skipped=[];if(!$("incother").checked)for(const a of stripArchives){if(a.others.length)skipped.push(a.others.length+" non-photo file"+(a.others.length===1?"":"s")+" ("+tallyExt(a.others)+")");if(a.unsup.length)skipped.push(a.unsup.length+" photo"+(a.unsup.length===1?"":"s")+" in unsupported formats ("+tallyExt(a.unsup)+")")}
   if(mode==="zip"&&zip.length){const d=new Date(),p2=n=>String(n).padStart(2,"0");
-    const nm="cleaned-photos-"+d.getFullYear()+p2(d.getMonth()+1)+p2(d.getDate())+"-"+p2(d.getHours())+p2(d.getMinutes())+".zip";
+    const nm=stripArchives.length===1?stripArchives[0].name.replace(/\.zip$/i,"")+".clean.zip":"cleaned-photos-"+d.getFullYear()+p2(d.getMonth()+1)+p2(d.getDate())+"-"+p2(d.getHours())+p2(d.getMinutes())+".zip";
     download(nm,makeZip(zip));log("ZIP with "+zip.length+" photo(s): "+nm+" (save dialog opened)","g")}
   if(window.__NATIVE__&&mode==="files"&&files.length>1){try{await api("/native/batch",{on:false})}catch(e){}}
   const cats=Object.keys(st.found).map(k=>(stripOpts.categories.find(c=>c.id===k)||{label:k}).label+": "+st.found[k]+" photo"+(st.found[k]>1?"s":"")).join("  ·  ");
-  $("spsum").innerHTML='<b class="'+(st.err||st.warn?"spw":"spok")+'">'+(st.err||st.warn?"finished with problems":"done")+'</b> · '+st.ok+' stripped &amp; verified'+(st.warn?' · '+st.warn+' not verified':'')+(st.err?' · '+st.err+' failed':'')+' · '+fmtBytes(st.bin)+' → '+fmtBytes(st.bout)+(cats?'<div class="note" style="margin-top:4px">found and removed: '+esc(cats)+'</div>':'');
+  $("spsum").innerHTML='<b class="'+(st.err||st.warn?"spw":"spok")+'">'+(st.err||st.warn?"finished with problems":"done")+'</b> · '+st.ok+' stripped &amp; verified'+(st.warn?' · '+st.warn+' not verified':'')+(st.err?' · '+st.err+' failed':'')+' · '+fmtBytes(st.bin)+' → '+fmtBytes(st.bout)+(cats?'<div class="note" style="margin-top:4px">found and removed: '+esc(cats)+'</div>':'')+(skipped.length?'<div class="spw" style="margin-top:4px">NOT in the output (not cleaned): '+esc(skipped.join("; "))+'</div>':'');
   $("sp-stop").style.display="none";$("sp-done").style.display="inline-block";
   log("metadata strip finished: "+st.ok+" ok, "+st.warn+" unverified, "+st.err+" failed of "+files.length,st.err||st.warn?"w":"g")};
 
@@ -618,7 +669,7 @@ $("strip-go").onclick=async()=>{
 let curImg=null,imgEl=null,shapes=[],sel=-1,selSet=new Set(),lastClick=-1,tool="select",undoS=[],redoS=[],finalImg=null,showFinal=false,finalViewed=false,zoom=1,nextId=1;
 let drag=null,drawing=null,polyPts=null,hover=null;
 const HANDLE=8;
-const readB64=f=>new Promise(res=>{const r=new FileReader();r.onload=()=>res(String(r.result).split(",")[1]);r.readAsDataURL(f)});
+const readB64=f=>f.__entry?zipB64(f):new Promise(res=>{const r=new FileReader();r.onload=()=>res(String(r.result).split(",")[1]);r.readAsDataURL(f)});
 function cleanShape(s){return{pts:s.pts,mode:s.mode,color:s.color,strength:s.strength}}
 function snap(){undoS.push(JSON.stringify(shapes));if(undoS.length>100)undoS.shift();redoS=[]}
 function markDirty(){showFinal=false;$("banner").textContent="";$("checkfinal").textContent="check final output"}
