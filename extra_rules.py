@@ -38,8 +38,9 @@ EXTRA_RULES = [
     (re.compile(r"(?<![\w.])(?:\+\d{1,3}[ .-]?)?(?:\(\d{3}\)\s?|\d{3}[ .-])\d{3}[ .-]\d{4}(?!\d)"), "<PHONE>"),
     (re.compile(r"(?<![\d.])(?:\d[ -]?){12,18}\d(?![\d.])"),
      lambda m: "<CARD>" if _luhn(m.group(0)) else m.group(0)),
-    (re.compile(r"\b((?:Mr|Mrs|Ms|Miss|Dr|Dear)\.?\s+)[A-Z][a-z]+(?:\s+[A-Z][a-z]+)?"), r"\1<NAME>"),
-    (re.compile(r"(?i)\b((?:full |first |last |user |customer |contact )?name\s*[:=]\s*)[A-Z][a-z]+(?:\s+[A-Z][a-z]+)*"),
+    # names after a title or a "name:" label. One line only ([ \t], never \s), case-insensitive ONLY on the keyword.
+    (re.compile(r"\b((?:Mr|Mrs|Ms|Miss|Dr|Dear)\.?[ \t]+)[A-Z][a-z]+(?:[ \t]+[A-Z][a-z]+)?"), r"\1<NAME>"),
+    (re.compile(r"\b((?i:(?:full |first |last |user |customer |contact )?name)[ \t]*[:=][ \t]*)[A-Z][a-z]+(?:[ \t]+[A-Z][a-z]+)*"),
      r"\1<NAME>"),
 ]
 

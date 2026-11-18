@@ -51,7 +51,10 @@ for dark in (False, True):
 # regression: user's real screenshot (fake demo data) and tesseract WITHOUT its configs dir (the AppImage bug)
 shot = open(os.path.join(HERE, "tests/fixtures/demo_screenshot.png"), "rb").read()
 res = core.wash_image(shot)
-(ok if res and res["auto_boxes"] > 0 and not any("No text detected" in w for w in res["warn"]) else bad)("real screenshot: text found and boxed (%s boxes)" % (res and res["auto_boxes"]))
+(ok if res and len(res["shapes"]) > 0 and not any("No text detected" in w for w in res["warn"]) else bad)("real screenshot: text found and proposed as shapes (%s)" % (res and len(res["shapes"])))
+(ok if res and all(s["kind"] in ("text", "face") for s in res["shapes"]) else bad)("shapes are editable proposals, base image is unredacted")
+base_px = list(core.load_clean_image(shot).getdata())[:2000]
+(ok if list(res["img"].getdata())[:2000] == base_px else bad)("wash_image returns the clean BASE (redaction happens only in render)")
 import shutil, glob
 td = tempfile.mkdtemp()
 src = next(iter(glob.glob("/usr/share/tessdata/eng.traineddata") + glob.glob("/usr/share/tesseract-ocr/*/tessdata/eng.traineddata")))
@@ -64,6 +67,52 @@ try:
 finally:
     (os.environ.__setitem__("TESSDATA_PREFIX", old) if old else os.environ.pop("TESSDATA_PREFIX", None))
 (ok if core._ocr_canary() else bad)("OCR canary passes")
+
+# regression: numpy numbers (OpenCV face boxes) once broke JSON encoding and hung the native window
+import numpy as _np, json as _json
+import api as _api
+(ok if _json.loads(_api.dumps({"x": _np.float32(1.5), "y": [_np.int64(3)]})) == {"x": 1.5, "y": [3]} else bad)("api.dumps handles numpy numbers")
+if core.faces_available():
+    f = core.detect_faces(core.load_clean_image(shot))
+    (ok if all(type(v) is float for t_ in f for v in t_) else bad)("detect_faces returns plain floats")
+
+# regression: the "Name:" rule must stay on its own line (it once swallowed words from the next line)
+nm = core.wash_text("Name: Jordan Rivera\nthe next line stays intact\nDr Smith\nand this too")
+(ok if "the next line stays intact" in nm and "and this too" in nm and "Jordan" not in nm and "Smith" not in nm else bad)("name rule redacts the name but not following lines")
+
+# batching must never change what gets flagged: compare with one-call-per-item on varied fake lines
+lines = ["hello world", "mail jane.doe@example.com now", "server 192.168.77.5 up", "api_key=sk-demo-0123456789abcdef0123456789",
+         "token: abc123def456", "wrote /home/jordan/reports/q3.csv", "mac 00:1a:2b:3c:4d:5e", "uuid 123e4567-e89b-12d3-a456-426614174000",
+         "password=hunter2secret", "Name: Jordan Rivera", "ssn 123-45-6789", "(555) 010-9999", "card 4111 1111 1111 1111", "nothing here",
+         "serial number: ABC1234567", "SN ABCD-1234-EFGH", "eth0", "enp5s0", "UTC", "Author", "Publisher", "[IP Ranges] info", "x",
+         "key", "api_key", "=", "token:", "password", "192.168.1.1", "alice", "/etc/hostname", "2026-11-17T09:12:44Z"]
+single = core._wash_each(lines); batched = core.batch_wash(lines)
+diff = [(a_, b_) for a_, b_ in zip(single, batched) if a_ != b_]
+(ok if not diff else bad)("batched washing == one-by-one on %d varied lines (%d differences)" % (len(lines), len(diff)))
+(ok if core.batch_wash(["a b", "a b", "c"]) == core._wash_each(["a b", "a b", "c"]) else bad)("batched washing handles duplicates and order")
+
+# renderer: fill / blur / pixelate, polygons, minimum strengths, fail-closed validation
+from PIL import Image as _I
+import random
+random.seed(7)
+noise = _I.new("RGB", (200, 120)); noise.putdata([(random.randrange(256), random.randrange(256), random.randrange(256)) for _ in range(200 * 120)])
+tri = {"pts": [[20, 20], [120, 30], [60, 100]], "mode": "fill", "color": "#ff0000", "strength": 5}
+out = core.render(noise, [tri]); px, ref = out.load(), noise.load()
+(ok if px[60, 50] == (255, 0, 0) and px[180, 100] == ref[180, 100] and px[10, 110] == ref[10, 110] else bad)("polygon fill: inside solid color, outside untouched")
+pz = core.render(noise, [dict(tri, mode="pixelate", strength=1)])
+nc = len(pz.crop((50, 40, 70, 60)).getcolors(100000))   # a 20x20 patch fully inside the triangle
+(ok if nc <= 9 else bad)("pixelate: minimum block size enforced even at strength 1 (%d colors in a 20x20 patch)" % nc)
+b1 = core.render(noise, [dict(tri, mode="blur", strength=1)])
+var = lambda im: sum((a - b) ** 2 for a, b in zip(im.crop((50, 40, 80, 70)).convert("L").getdata(), [128] * 900)) / 900
+(ok if var(b1) < var(noise) / 4 else bad)("blur: minimum radius enforced even at strength 1")
+for badshape in ([{"pts": [[0, 0], [1, 1]], "mode": "fill"}], [{"pts": [[0, 0], [5, 0], [5, 5]], "mode": "evil"}],
+                 [{"pts": [[0, 0], [5, 0], [float("nan"), 5]], "mode": "fill"}], [{"pts": [[0, 0], [5, 0], [5, 5]], "mode": "fill", "color": "red"}], "x"):
+    try: core.render(noise, badshape); bad("malformed shape accepted: %r" % (badshape,))
+    except core.UserError: pass
+ok("malformed shapes raise (fail closed, never skipped)")
+mb = core._merge_boxes([(0, 0, 10, 10), (2, 2, 12, 12), (100, 100, 110, 110)])
+(ok if len(mb) == 2 else bad)("overlapping OCR boxes merge (%d)" % len(mb))
+print("info faces available on this host:", core.faces_available())
 
 # server + self-hosting rules
 def srv(host, port, env=None):

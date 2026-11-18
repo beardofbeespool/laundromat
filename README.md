@@ -25,6 +25,13 @@ Image output from the CLI is auto-redaction only: review it.
     LAUNDROMAT_PASSWORD='...' ./run.sh --host 0.0.0.0
 Refuses to bind a non-loopback address without a password (HTTP basic auth, any username). Raw text crosses the network, so keep it LAN/VPN-only and put TLS in front if the network isn't trusted. Session allow/block lists are global to the server process (single-user assumption). Docker is a later step.
 
+## Image editor and faces
+Images open in a shape editor: text found by OCR and faces found by an offline model (OpenCV YuNet, `models/`, pinned by SHA-256) become
+editable shapes. Tools: select/move/pull corners (double-click an edge to add a corner, a corner to remove it), rectangle, ellipse,
+polygon, pipette. Each shape is solid (color picker), blur or pixelate; blur/pixelate have enforced minimum strengths. The server renders
+the final image and "check final output" must be viewed before the approval box unlocks. Faces only: bodies, tattoos and backgrounds are not
+detected. Browser mode needs `python-opencv` on the host for faces (the AppImage bundles its own); the `faces` indicator shows the state.
+
 ## AppImage (native window, no server)
 `app.py` is the same UI in a native PyQt6 WebEngine window: no HTTP server, no open port, all network requests blocked, work done in-process over a QWebChannel bridge (`api.py` is shared with the web server). The engine is loaded from `~/.claude/pii-guard` (not bundled), so it stays in sync with the hooks.
 Build (inside Docker; nothing is downloaded or executed on the host): `docker/build.sh [--rebuild-image] [--no-test]` -> `dist/Laundromat-x86_64.AppImage` (+ `dist/selftest.png`). Debian bookworm builder image `laundromat-builder`; the engine CODE is mounted read-only for the headless self-test, your hashed blacklist is not mounted. Bundles CPython 3.13, PyQt6 + WebEngine, Pillow, tesseract 5 and English data. Run the AppImage with `--appimage-extract-and-run` if FUSE isn't installed.

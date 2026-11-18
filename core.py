@@ -6,7 +6,9 @@
 * extra_rules.py is a thin supplement for gaps the engine misses (see that file).
 * Fails closed: any engine/OCR error raises; nothing is returned half-washed.
 """
+import hashlib
 import io
+import math
 import os
 import re
 import subprocess
@@ -14,7 +16,7 @@ import sys
 import tempfile
 import threading
 
-from PIL import Image, ImageDraw, ImageOps
+from PIL import Image, ImageDraw, ImageFilter, ImageOps
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ENGINE_DIR = os.path.expanduser(os.environ.get("LAUNDROMAT_ENGINE_DIR", "~/.claude/pii-guard"))
@@ -79,12 +81,36 @@ def wash_text(text):
     return out
 
 
-def batch_wash(items):
+def _wash_each(items):
     res = []
     for i in items:
         out, info = sanitize_info(i)
         res.append("<WITHHELD>" if info.get("withheld") else out)
     return res
+
+
+_BATCH_TAG = re.compile(r"^LMX(\d+)LMX (.*)$")
+
+
+def batch_wash(items):
+    """Wash many single-line items with ONE engine call (the engine costs ~50 ms per call). Each item is tagged with a
+    marker so results map back. Fail-safe: if the engine withholds the batch we fall back to one call per item, and an item
+    whose marker line vanished (dropped by a rule) is returned as <WITHHELD>, i.e. treated as flagged."""
+    if not items:
+        return []
+    uniq = list(dict.fromkeys(items))
+    # a separator line after every item absorbs rules that match across a newline (e.g. `token:` + next line's word)
+    out, info = sanitize_info("\n".join("LMX%dLMX %s\nLMXSEPLMX" % (i, t) for i, t in enumerate(uniq)))
+    if info.get("withheld"):
+        got = dict(zip(uniq, _wash_each(uniq)))
+    else:
+        by_idx = {}
+        for ln in out.split("\n"):
+            m = _BATCH_TAG.match(ln)
+            if m:
+                by_idx[int(m.group(1))] = m.group(2)
+        got = {t: by_idx.get(i, "<WITHHELD>") for i, t in enumerate(uniq)}
+    return [got[t] for t in items]
 
 
 def redactions(raw, out):
@@ -266,35 +292,200 @@ def ocr_boxes(img):
     return boxes, {"words": total, "low_conf": low}
 
 
-def paint(img, boxes, pad_ratio=0.25):
-    d = ImageDraw.Draw(img)
-    for x0, y0, x1, y1 in boxes:
-        pad = max(3, (y1 - y0) * pad_ratio)
-        d.rectangle([x0 - pad, y0 - pad, x1 + pad, y1 + pad], fill=(0, 0, 0))
-
-
 def png_bytes(img):
     buf = io.BytesIO()
     img.save(buf, "PNG", optimize=True)
     return buf.getvalue()
 
 
+# ---- faces: YuNet through OpenCV. Offline, optional, pinned by SHA-256. Faces only (not bodies).
+try:
+    import cv2
+    import numpy as np
+    try:
+        cv2.setLogLevel(0)
+    except Exception:
+        pass
+except Exception:
+    cv2 = None
+    np = None
+
+MODEL_PATH = os.path.join(HERE, "models", "face_detection_yunet_2023mar.onnx")
+MODEL_SUMS = os.path.join(HERE, "models", "SHA256SUMS")
+_FACES = None
+
+
+def _model_ok():
+    try:
+        want = None
+        for ln in open(MODEL_SUMS, encoding="utf-8"):
+            h, _, n = ln.strip().partition("  ")
+            if n == os.path.basename(MODEL_PATH):
+                want = h
+        with open(MODEL_PATH, "rb") as fh:
+            return bool(want) and hashlib.sha256(fh.read()).hexdigest() == want
+    except OSError:
+        return False
+
+
+def _yunet(w, h):
+    return cv2.FaceDetectorYN.create(MODEL_PATH, "", (w, h), 0.6, 0.3, 5000)
+
+
+def faces_available():
+    global _FACES
+    if _FACES is None:
+        _FACES = False
+        if cv2 is not None and np is not None and _model_ok():
+            try:
+                _yunet(64, 64).detect(np.zeros((64, 64, 3), np.uint8))
+                _FACES = True
+            except Exception:
+                _FACES = False
+    return _FACES
+
+
+def detect_faces(img):
+    """-> [(x, y, w, h, score)] in image pixels. Needs faces_available()."""
+    arr = np.ascontiguousarray(np.asarray(img.convert("RGB"))[:, :, ::-1])
+    H, W = arr.shape[:2]
+    scales = [2400.0 / max(W, H)] if max(W, H) > 2400 else ([1.0, 2.0] if max(W, H) < 1000 else [1.0])
+    found = []
+    for sc in scales:
+        im = arr if sc == 1.0 else cv2.resize(arr, None, fx=sc, fy=sc,
+                                              interpolation=cv2.INTER_CUBIC if sc > 1 else cv2.INTER_AREA)
+        _, faces = _yunet(im.shape[1], im.shape[0]).detect(im)
+        for f in ([] if faces is None else faces):
+            found.append((max(0.0, float(f[0]) / sc), max(0.0, float(f[1]) / sc), float(f[2]) / sc, float(f[3]) / sc, float(f[-1])))  # plain floats, not numpy
+    keep = []
+    for f in sorted(found, key=lambda t: -t[4]):
+        if all(_iou(f, k) < 0.4 for k in keep):
+            keep.append(f)
+    return keep
+
+
+def _iou(a, b):
+    ax1, ay1, bx1, by1 = a[0] + a[2], a[1] + a[3], b[0] + b[2], b[1] + b[3]
+    iw, ih = max(0, min(ax1, bx1) - max(a[0], b[0])), max(0, min(ay1, by1) - max(a[1], b[1]))
+    inter = iw * ih
+    return inter / (a[2] * a[3] + b[2] * b[3] - inter + 1e-9)
+
+
+# ---- shapes: polygons with a fill mode. The server renders the final image (the client only previews).
+MODES = ("fill", "blur", "pixelate")
+BLUR_MIN_RATIO = 0.05   # blur radius is at least 5% of the shape's long side
+PIX_MIN_DIV = 8         # pixelate blocks are at least 1/8 of the shape's short side
+_COLOR = re.compile(r"^#[0-9a-fA-F]{6}$")
+
+
+def _rect_pts(x0, y0, x1, y1):
+    return [[x0, y0], [x1, y0], [x1, y1], [x0, y1]]
+
+
+def _ellipse_pts(cx, cy, rx, ry, n=28):
+    return [[cx + rx * math.cos(2 * math.pi * i / n), cy + ry * math.sin(2 * math.pi * i / n)] for i in range(n)]
+
+
+def _merge_boxes(boxes):
+    boxes = [list(b) for b in boxes]
+    changed = True
+    while changed:
+        changed = False
+        for i in range(len(boxes)):
+            for j in range(i + 1, len(boxes)):
+                a, b = boxes[i], boxes[j]
+                inter = max(0, min(a[2], b[2]) - max(a[0], b[0])) * max(0, min(a[3], b[3]) - max(a[1], b[1]))
+                small = min((a[2] - a[0]) * (a[3] - a[1]), (b[2] - b[0]) * (b[3] - b[1]))
+                if small > 0 and inter > 0.5 * small:
+                    boxes[i] = [min(a[0], b[0]), min(a[1], b[1]), max(a[2], b[2]), max(a[3], b[3])]
+                    del boxes[j]
+                    changed = True
+                    break
+            if changed:
+                break
+    return boxes
+
+
+def parse_shapes(raw, size):
+    """Validate client shapes. Fails closed: any malformed shape raises (never silently skipped)."""
+    W, H = size
+    if not isinstance(raw, list) or len(raw) > 500:
+        raise UserError("Too many shapes.")
+    out = []
+    for s in raw:
+        try:
+            pts = [(float(x), float(y)) for x, y in s["pts"]]
+            mode, color, strength = s["mode"], str(s.get("color", "#000000")), int(s.get("strength", 20))
+        except Exception:
+            raise UserError("Invalid shape data; nothing was rendered.")
+        if not 3 <= len(pts) <= 200 or mode not in MODES or not _COLOR.match(color) or \
+                not all(math.isfinite(v) for p in pts for v in p):
+            raise UserError("Invalid shape data; nothing was rendered.")
+        pts = [(min(max(x, 0.0), W), min(max(y, 0.0), H)) for x, y in pts]
+        out.append({"pts": pts, "mode": mode, "color": color, "strength": min(max(strength, 1), 400)})
+    return out
+
+
+def render(img, shapes):
+    """Flatten shapes onto a copy of img. Hard-edged masks; blur/pixelate strength has enforced minimums."""
+    out = img.copy()
+    W, H = out.size
+    for s in parse_shapes(shapes, out.size):
+        xs, ys = [p[0] for p in s["pts"]], [p[1] for p in s["pts"]]
+        x0, y0 = max(0, math.floor(min(xs))), max(0, math.floor(min(ys)))
+        x1, y1 = min(W, math.ceil(max(xs))), min(H, math.ceil(max(ys)))
+        w, h = x1 - x0, y1 - y0
+        if w <= 0 or h <= 0:
+            continue
+        mask = Image.new("L", (w, h), 0)
+        ImageDraw.Draw(mask).polygon([(x - x0, y - y0) for x, y in s["pts"]], fill=255, outline=255)
+        if s["mode"] == "fill":
+            region = Image.new("RGB", (w, h), s["color"])
+        elif s["mode"] == "blur":
+            r = max(s["strength"], BLUR_MIN_RATIO * max(w, h))
+            pad = int(3 * r) + 1
+            bx0, by0, bx1, by1 = max(0, x0 - pad), max(0, y0 - pad), min(W, x1 + pad), min(H, y1 + pad)
+            big = out.crop((bx0, by0, bx1, by1)).filter(ImageFilter.GaussianBlur(r))
+            region = big.crop((x0 - bx0, y0 - by0, x0 - bx0 + w, y0 - by0 + h))
+        else:
+            blk = max(s["strength"], round(min(w, h) / PIX_MIN_DIV), 2)
+            small = out.crop((x0, y0, x1, y1)).resize((max(1, -(-w // blk)), max(1, -(-h // blk))), Image.BOX)
+            region = small.resize((w, h), Image.NEAREST)
+        out.paste(region, (x0, y0), mask)
+    return out
+
+
 def wash_image(data):
-    """-> dict(img, auto_boxes, warn) or None if data isn't an image. Full resolution is kept."""
+    """-> dict(img = clean BASE image (no redaction applied), shapes, warn, info, faces) or None if not an image.
+    Shapes are proposals (text via OCR, faces via YuNet); the editor lets the user change them and the server renders."""
     img = load_clean_image(data)
     if img is None:
         return None
     if not have_tesseract():
         raise OcrError("tesseract with English data is required for images (fail-safe: refusing).")
     boxes, st = ocr_boxes(img)
-    paint(img, boxes)
-    warn = []
+    padded = []
+    for x0, y0, x1, y1 in boxes:
+        pad = max(3, (y1 - y0) * 0.25)
+        padded.append((max(0, x0 - pad), max(0, y0 - pad), min(img.width, x1 + pad), min(img.height, y1 + pad)))
+    shapes = [{"kind": "text", "pts": _rect_pts(*b), "mode": "fill", "color": "#000000", "strength": 20}
+              for b in _merge_boxes(padded)]
+    warn, info = [], []
+    have_faces = faces_available()
+    if have_faces:
+        fs = detect_faces(img)
+        for x, y, w, h, sc in fs:
+            shapes.append({"kind": "face", "pts": _ellipse_pts(x + w / 2, y + h * 0.47, w * 0.72, h * 0.78),
+                           "mode": "pixelate", "color": "#000000", "strength": max(8, round(min(w, h) / 6))})
+        info.append("%d face(s) found and pixelated by default (faces only; bodies, tattoos, backgrounds are not detected)." % len(fs))
+    else:
+        warn.append("Face detection is UNAVAILABLE (OpenCV or the model is missing): people will NOT be detected. Draw shapes over them.")
     if st["words"] == 0:
         warn.append("No text detected, so nothing could be checked automatically.")
     if st["low_conf"]:
         warn.append("%d low-confidence OCR words: some text may be unreadable to the washer." % st["low_conf"])
-    warn.append("Faces, handwriting, logos and non-text identifiers are NOT detected. Draw boxes over them.")
-    return {"img": img, "auto_boxes": len(boxes), "warn": warn}
+    warn.append("Handwriting, logos, bodies and non-text identifiers are NOT detected. Check the image and add shapes.")
+    return {"img": img, "shapes": shapes, "warn": warn, "info": info, "faces": have_faces}
 
 
 # --------------------------------------------------------------------------- files (CLI)
@@ -316,5 +507,6 @@ def wash_bytes(data):
     res = wash_image(data)
     if res is None:
         raise UserError("Unsupported file type (text and images only).")
-    return "image", png_bytes(res["img"]), {"withheld": False, "why": "", "redactions": res["auto_boxes"],
-                                            "warn": res["warn"]}
+    return "image", png_bytes(render(res["img"], res["shapes"])), {"withheld": False, "why": "",
+                                                                    "redactions": len(res["shapes"]),
+                                                                    "warn": res["warn"], "info": res["info"]}

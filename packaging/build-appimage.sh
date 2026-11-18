@@ -5,7 +5,7 @@
 #
 # What it downloads (nothing is downloaded when you RUN the app):
 #   - CPython 3.13 standalone build from github.com/astral-sh/python-build-standalone (sha256 verified against the release's SHA256SUMS)
-#   - PyQt6, PyQt6-WebEngine, Pillow from PyPI (pip, installed into the AppDir only, never your system)
+#   - PyQt6, PyQt6-WebEngine, Pillow, opencv-python-headless, numpy from PyPI (pip, installed into the AppDir only, never your system)
 #   - appimagetool from github.com/AppImage/appimagetool (no upstream checksum; fetch.py prints its sha256)
 set -euo pipefail
 P="$(dirname "$(readlink -f "$0")")"; R="$(dirname "$P")"; B="$P/build"; A="$B/AppDir"
@@ -19,11 +19,12 @@ tar -xzf "$PYTGZ" -C "$A/usr"                                   # -> usr/python
 PY="$A/usr/python/bin/python3"
 
 echo "== python packages (into the AppDir only)"
-"$PY" -m pip install --no-cache-dir --disable-pip-version-check PyQt6 PyQt6-WebEngine Pillow
-"$PY" -m pip list --disable-pip-version-check 2>/dev/null | grep -iE "pyqt6|pillow" | sed 's/^/   /'
+"$PY" -m pip install --no-cache-dir --disable-pip-version-check PyQt6 PyQt6-WebEngine Pillow opencv-python-headless numpy
+"$PY" -m pip list --disable-pip-version-check 2>/dev/null | grep -iE "pyqt6|pillow|opencv|numpy" | sed 's/^/   /'
 
 echo "== app files"
 for f in core.py api.py extra_rules.py app.py laundromat.py laundromat.html; do cp "$R/$f" "$A/usr/share/laundromat/"; done
+mkdir -p "$A/usr/share/laundromat/models" && cp "$R"/models/* "$A/usr/share/laundromat/models/"   # YuNet face model + pinned SHA256SUMS
 
 echo "== tesseract + english data (copied from this machine)"
 TESS="$(command -v tesseract)"; cp "$TESS" "$A/usr/bin/tesseract"

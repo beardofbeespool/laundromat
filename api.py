@@ -3,19 +3,30 @@
 handle(route, payload) -> dict, raising core.UserError for safe-to-show errors. No HTTP in here.
 """
 import base64
+import json
 import secrets
 import threading
 
 import core
 
-VERSION = "0.1.1"
+VERSION = "0.2.0"
 IMG = {}
 IMG_LOCK = threading.Lock()
 
 
+def _default(o):
+    if hasattr(o, "item"):  # numpy scalars (e.g. from OpenCV) are not JSON serialisable by default
+        return o.item()
+    raise TypeError("not JSON serialisable: %s" % type(o).__name__)
+
+
+def dumps(obj):
+    return json.dumps(obj, default=_default)
+
+
 def status(bind, auth=False):
     return dict(core.counts(), version=VERSION, engine=core.engine is not None,
-                ocr=core.have_tesseract(), bind=bind, auth=bool(auth))
+                ocr=core.have_tesseract(), faces=core.faces_available(), bind=bind, auth=bool(auth))
 
 
 def handle(route, p):
@@ -49,22 +60,21 @@ def handle(route, p):
             while len(IMG) >= 8:
                 IMG.pop(next(iter(IMG)))
             IMG[iid] = res["img"]
-        return {"id": iid, "w": res["img"].width, "h": res["img"].height, "auto_boxes": res["auto_boxes"],
-                "warn": res["warn"], "b64": base64.b64encode(core.png_bytes(res["img"])).decode()}
-    if route == "/api/image/finish":
+        return {"id": iid, "w": res["img"].width, "h": res["img"].height, "shapes": res["shapes"],
+                "warn": res["warn"], "info": res["info"], "faces": res["faces"],
+                "min_blur_ratio": core.BLUR_MIN_RATIO, "min_pix_div": core.PIX_MIN_DIV,
+                "b64": base64.b64encode(core.png_bytes(res["img"])).decode()}
+    if route in ("/api/image/render", "/api/image/finish"):
+        finish = route.endswith("finish")
         with IMG_LOCK:
-            img = IMG.pop(p.get("id"), None)
+            img = IMG.get(p.get("id"))
         if img is None:
             raise core.UserError("Image expired. Wash it again.")
-        if p.get("ack") is not True:
+        if finish and p.get("ack") is not True:
             raise core.UserError("Review and approve the image first.")
-        boxes = []
-        for b in p.get("boxes", []):
-            try:
-                x, y, w, h = (float(v) for v in b)
-                boxes.append((x, y, x + w, y + h))
-            except Exception:
-                pass
-        core.paint(img, boxes, pad_ratio=0)
-        return {"b64": base64.b64encode(core.png_bytes(img)).decode()}
+        out = core.render(img, p.get("shapes", []))  # raises on any malformed shape: fails closed
+        if finish:
+            with IMG_LOCK:
+                IMG.pop(p.get("id"), None)
+        return {"b64": base64.b64encode(core.png_bytes(out)).decode()}
     raise core.UserError("Unknown route.")

@@ -94,9 +94,25 @@ dialog textarea{width:min(80vw,520px);height:220px;background:transparent;color:
 .btn{background:none;border:1px solid var(--b0);color:var(--fg);font:inherit;padding:3px 12px;border-radius:6px;cursor:pointer}
 .btn:hover{background:var(--sel-bg);color:var(--sel-fg);border-color:var(--sel-bg)}
 .btn:disabled{opacity:.35;cursor:not-allowed}.btn:disabled:hover{background:none;color:var(--fg)}
-#imgwrap{max-height:62vh;overflow:auto;border:1px solid var(--dim);border-radius:6px;display:inline-block;max-width:100%}
-#cv{display:block;cursor:crosshair;max-width:100%}
 .warn{color:var(--g4);margin:4px 0}
+#edwrap{display:grid;grid-template-columns:minmax(0,1fr) 280px;gap:14px}
+@media (max-width:900px){#edwrap{grid-template-columns:1fr}}
+#imgwrap{height:min(62vh,740px);overflow:auto;border:1px solid var(--dim);border-radius:6px;display:block;background:repeating-conic-gradient(#161616 0 25%,#1d1d1d 0 50%) 0 0/16px 16px}
+#cv{display:block;touch-action:none}
+#banner{min-height:1.5em;color:var(--g1);margin-bottom:4px}
+.grp{border:1px solid color-mix(in srgb,var(--dim) 55%,transparent);border-radius:6px;padding:8px 10px;margin-bottom:10px}
+.gt{color:var(--acc);margin-bottom:5px}
+.tools{display:flex;flex-wrap:wrap;gap:4px}
+.tool,.sw{background:none;border:1px solid var(--b0);color:var(--fg);font:inherit;padding:2px 9px;border-radius:5px;cursor:pointer}
+.tool.on{background:var(--sel-bg);color:var(--sel-fg);border-color:var(--sel-bg)}
+.tool:hover:not(.on){border-color:var(--acc)}
+.sw{width:22px;height:22px;padding:0}
+#shlist{max-height:150px;overflow:auto;margin-bottom:6px}
+.row2{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
+.fld{display:flex;align-items:center;gap:8px;margin:3px 0}
+input[type=range]{accent-color:var(--acc);flex:1}
+input[type=color]{width:34px;height:24px;padding:0;border:1px solid var(--b0);background:none;border-radius:4px}
+.note{color:var(--dim);font-size:12px}
 .drow{display:flex;gap:10px;align-items:center;margin-top:10px;flex-wrap:wrap}
 </style>
 </head>
@@ -105,7 +121,7 @@ dialog textarea{width:min(80vw,520px);height:220px;background:transparent;color:
 
   <section class="panel" id="top">
     <div class="t"><i>┤</i><sup>0</sup><span class="hk">l</span>aundromat <span style="color:var(--dim)">v__VERSION__</span><i>├</i></div>
-    <div class="t r"><i>┤</i><span id="st-eng">engine <span class="dot bad">●</span></span> <span id="st-ocr">ocr <span class="dot bad">●</span></span> <span id="st-net">local-only <span class="dot ok">●</span></span><i>├</i></div>
+    <div class="t r"><i>┤</i><span id="st-eng">engine <span class="dot bad">●</span></span> <span id="st-ocr">ocr <span class="dot bad">●</span></span> <span id="st-faces">faces <span class="dot bad">●</span></span> <span id="st-net">local-only <span class="dot ok">●</span></span><i>├</i></div>
     <div>
       <pre id="logo">╦  ╔═╗╦ ╦╔╗╔╔╦╗╦═╗╔═╗╔╦╗╔═╗╔╦╗
 ║  ╠═╣║ ║║║║ ║║╠╦╝║ ║║║║╠═╣ ║
@@ -183,14 +199,46 @@ dialog textarea{width:min(80vw,520px);height:220px;background:transparent;color:
 
 <dialog id="imgdlg">
   <h3>spin cycle · <span id="imgname"></span></h3>
-  <div id="imgwarn"></div>
-  <div id="imgwrap"><canvas id="cv"></canvas></div>
+  <div id="edwrap">
+    <div id="stage">
+      <div id="banner"></div>
+      <div id="imgwrap"><canvas id="cv"></canvas></div>
+    </div>
+    <div id="edside">
+      <div class="grp"><div class="gt">tools</div>
+        <div class="tools">
+          <button class="tool on" data-tool="select" title="select, move, pull corners (V). Double-click an edge to add a corner, a corner to remove it">select</button>
+          <button class="tool" data-tool="rect" title="rectangle (R)">rect</button>
+          <button class="tool" data-tool="ellipse" title="ellipse (E)">ellipse</button>
+          <button class="tool" data-tool="poly" title="polygon: click points, double-click or Enter to close, Esc cancels (P)">polygon</button>
+          <button class="tool" data-tool="pipette" title="pick a color from the image (I)">pipette</button>
+        </div>
+      </div>
+      <div class="grp"><div class="gt">fill <span class="note">(selected shape, or default for new ones)</span></div>
+        <div class="fld"><label><input type="radio" name="mode" value="fill" checked> solid</label>
+          <input type="color" id="shcolor" value="#000000">
+          <button class="sw" data-c="#000000" style="background:#000" title="black"></button><button class="sw" data-c="#ffffff" style="background:#fff" title="white"></button><button class="sw" data-c="#808080" style="background:#808080" title="gray"></button></div>
+        <div class="fld"><label><input type="radio" name="mode" value="blur"> blur</label></div>
+        <div class="fld"><label><input type="radio" name="mode" value="pixelate"> pixelate</label></div>
+        <div class="fld">strength <input type="range" id="shstr" min="1" max="120" value="20"><span id="shstrv">20</span></div>
+        <div class="note">blur and pixelate have a minimum strength tied to the shape's size so they can't be set too weak to protect. Solid is the only truly irreversible option.</div>
+        <div class="row2" style="margin-top:6px"><button class="btn" id="applyall">apply to all shapes</button></div>
+      </div>
+      <div class="grp"><div class="gt">shapes <span id="shcount" class="note"></span></div>
+        <div id="shlist"></div>
+        <div class="row2"><button class="btn" id="shdel">delete</button><button class="btn" id="shundo">undo</button><button class="btn" id="shredo">redo</button></div>
+      </div>
+      <div class="grp"><div class="gt">view</div>
+        <div class="row2"><button class="btn" id="zfit">fit</button><button class="btn" id="z100">100%</button><button class="btn" id="checkfinal">check final output</button></div>
+      </div>
+    </div>
+  </div>
+  <div id="imgwarn" style="margin-top:6px"></div>
   <div class="drow">
-    <label><input type="checkbox" id="imgack"> i reviewed this image; nothing identifying remains</label>
-    <button class="btn" id="imgundo">undo box</button>
+    <label><input type="checkbox" id="imgack" disabled> i checked the FINAL output; nothing identifying remains</label>
     <button class="btn" id="imgdl" disabled>download png</button>
     <button class="btn" id="imgskip">skip</button>
-    <span style="color:var(--dim)">drag on the image to add black boxes</span>
+    <span class="note">tip: use "check final output" after your last edit to unlock the approval box</span>
   </div>
 </dialog>
 
@@ -275,6 +323,7 @@ async function status(){
   try{const s=await api("/api/status");S=s;BLOCKED=(s.blocked_token||"").replace(/[<>]/g,"")||"BLOCKED";
     $("st-eng").innerHTML='engine <span class="dot '+(s.engine?"ok":"bad")+'">●</span>';
     $("st-ocr").innerHTML='ocr <span class="dot '+(s.ocr?"ok":"bad")+'">●</span>';
+    $("st-faces").innerHTML='faces <span class="dot '+(s.faces?"ok":"bad")+'">●</span>';
     $("st-net").innerHTML=(s.bind==="native"?"native · no port":s.bind.startsWith("127.")||s.bind.startsWith("localhost")?"local-only":"lan "+(s.auth?"(auth)":"(NO AUTH)"))+' <span class="dot ok">●</span>';
   }catch(e){log("server unreachable: "+e.message,"e")}
   renderStats();
@@ -323,17 +372,17 @@ $("sync").checked=lsGet("sync","1")==="1";$("sync").onchange=applySync;applySync
   dv.ondblclick=()=>{sp.style.removeProperty("--lw");lsSet("lw","")}})();
 
 /* ---------- knowledge-base actions (mirror pii-cleanse) ---------- */
-function sel(){const t=$("ta");return t.value.substring(t.selectionStart,t.selectionEnd)}
+function taSel(){const t=$("ta");return t.value.substring(t.selectionStart,t.selectionEnd)}
 async function addTerms(terms){
   terms=terms.filter(t=>t.trim());if(!terms.length){log("select a word or phrase in the dirty pane first","w");return false}
   try{const r=await api("/api/blacklist/add",{terms});log("blacklist: added "+r.added+", already present "+r.exists+", rejected "+r.rejected+" (salted hashes only)","g");await status();return true}
   catch(e){log(e.message,"e");return false}}
-async function actBlacklist(){const s=sel().replace(/ /g,"\n").trim();if(!s){log("select a word or phrase in the dirty pane first","w");return}
+async function actBlacklist(){const s=taSel().replace(/ /g,"\n").trim();if(!s){log("select a word or phrase in the dirty pane first","w");return}
   if(!confirm("Block this from now on?\n\n    "+s.replace(/\n/g," ")+"\n\nOnly a salted hash is stored. It can't be read back later."))return;
   if(await addTerms([s]))preview(true)}
-async function actAllow(){const s=sel().trim();if(!s||/\s/.test(s)){log("select text on one line, no spaces","w");return}
+async function actAllow(){const s=taSel().trim();if(!s||/\s/.test(s)){log("select text on one line, no spaces","w");return}
   try{const r=await api("/api/allow",{term:s});log("allowed this session: "+r.allowed+" item(s) — NOT redacted until reset","w");await status();preview(true)}catch(e){log(e.message,"e")}}
-async function actBlock(){const s=sel().trim();if(!s){log("select a word or phrase in the dirty pane first","w");return}
+async function actBlock(){const s=taSel().trim();if(!s){log("select a word or phrase in the dirty pane first","w");return}
   try{const r=await api("/api/block",{term:s});log("blocked this session: "+r.blocked+" item(s) (memory only)","g");await status();preview(true)}catch(e){log(e.message,"e")}}
 async function actReset(){await api("/api/allow/reset",{});await api("/api/block/reset",{});log("session allow/block lists cleared","g");await status();preview(true)}
 for(const id of ["b-bl","b-allow","b-block"])$(id).onmousedown=e=>e.preventDefault();
@@ -369,33 +418,150 @@ function handleFiles(list){
   }
   if(imgQueue.length&&!$("imgdlg").open)nextImage();
 }
-let curImg=null,boxes=[],imgEl=null;
-async function nextImage(){
-  const f=imgQueue.shift();if(!f)return;
-  const b64=await new Promise(res=>{const r=new FileReader();r.onload=()=>res(String(r.result).split(",")[1]);r.readAsDataURL(f)});
-  const done=busy("spin cycle: stripping metadata + OCR on "+f.name+" ...");
-  try{const r=await api("/api/image/prepare",{data:b64});done();curImg={id:r.id,name:f.name,w:r.w,h:r.h};boxes=[];
-    log("image "+f.name+": "+r.auto_boxes+" regions auto-redacted","g");
-    $("imgname").textContent=f.name;$("imgwarn").innerHTML=r.warn.map(w=>'<div class="warn">! '+esc(w)+'</div>').join("");
-    $("imgack").checked=false;$("imgdl").disabled=true;
-    imgEl=new Image();imgEl.onload=()=>{const cv=$("cv");cv.width=r.w;cv.height=r.h;drawImg();$("imgdlg").showModal()};imgEl.src="data:image/png;base64,"+r.b64;
-  }catch(e){done();log(f.name+": "+e.message,"e");nextImage()}
+/* ---------- image editor: shapes (rect / ellipse / polygon) with solid | blur | pixelate; server renders the final ---------- */
+let curImg=null,imgEl=null,shapes=[],sel=-1,tool="select",undoS=[],redoS=[],finalImg=null,showFinal=false,finalViewed=false,zoom=1,nextId=1;
+let drag=null,drawing=null,polyPts=null,hover=null;
+const HANDLE=8;
+const readB64=f=>new Promise(res=>{const r=new FileReader();r.onload=()=>res(String(r.result).split(",")[1]);r.readAsDataURL(f)});
+function cleanShape(s){return{pts:s.pts,mode:s.mode,color:s.color,strength:s.strength}}
+function snap(){undoS.push(JSON.stringify(shapes));if(undoS.length>100)undoS.shift();redoS=[]}
+function markDirty(){finalViewed=false;showFinal=false;$("imgack").checked=false;$("imgack").disabled=true;$("imgdl").disabled=true;$("banner").textContent="";$("checkfinal").textContent="check final output"}
+function scalePx(){const r=$("cv").getBoundingClientRect();return r.width?$("cv").width/r.width:1}
+function pt(e){const r=$("cv").getBoundingClientRect();return[(e.clientX-r.left)*$("cv").width/r.width,(e.clientY-r.top)*$("cv").height/r.height]}
+function clampP(p){return[Math.min(Math.max(p[0],0),curImg.w),Math.min(Math.max(p[1],0),curImg.h)]}
+function bbox(pts){let x0=1e9,y0=1e9,x1=-1e9,y1=-1e9;pts.forEach(p=>{x0=Math.min(x0,p[0]);y0=Math.min(y0,p[1]);x1=Math.max(x1,p[0]);y1=Math.max(y1,p[1])});return[x0,y0,x1,y1]}
+function pathOf(c,pts){c.beginPath();pts.forEach((p,i)=>i?c.lineTo(p[0],p[1]):c.moveTo(p[0],p[1]));c.closePath()}
+function inPoly(p,pts){let c=false;for(let i=0,j=pts.length-1;i<pts.length;j=i++){const a=pts[i],b=pts[j];if(((a[1]>p[1])!==(b[1]>p[1]))&&(p[0]<(b[0]-a[0])*(p[1]-a[1])/(b[1]-a[1])+a[0]))c=!c}return c}
+function dseg(p,a,b){const dx=b[0]-a[0],dy=b[1]-a[1],l=dx*dx+dy*dy||1;let t=((p[0]-a[0])*dx+(p[1]-a[1])*dy)/l;t=Math.max(0,Math.min(1,t));return[Math.hypot(p[0]-(a[0]+t*dx),p[1]-(a[1]+t*dy)),t]}
+function ellipsePts(x0,y0,x1,y1,n){n=n||28;const cx=(x0+x1)/2,cy=(y0+y1)/2,rx=Math.abs(x1-x0)/2,ry=Math.abs(y1-y0)/2;return Array.from({length:n},(_,i)=>[cx+rx*Math.cos(2*Math.PI*i/n),cy+ry*Math.sin(2*Math.PI*i/n)])}
+
+/* live preview of one shape. Same minimum-strength rules as the server so what you see is close to what is saved. */
+function previewShape(c,s){
+  const b=bbox(s.pts),X=Math.max(0,Math.floor(b[0])),Y=Math.max(0,Math.floor(b[1])),W=Math.min(curImg.w,Math.ceil(b[2]))-X,H=Math.min(curImg.h,Math.ceil(b[3]))-Y;
+  if(W<=0||H<=0)return;
+  c.save();pathOf(c,s.pts);c.clip();
+  if(s.mode==="fill"){c.fillStyle=s.color;c.fillRect(X,Y,W,H)}
+  else if(s.mode==="blur"){
+    const r=Math.max(s.strength,curImg.minBlur*Math.max(W,H)),pad=Math.ceil(r*3),sx=Math.max(0,X-pad),sy=Math.max(0,Y-pad),ex=Math.min(curImg.w,X+W+pad),ey=Math.min(curImg.h,Y+H+pad);
+    c.filter="blur("+r+"px)";c.drawImage(imgEl,sx,sy,ex-sx,ey-sy,sx,sy,ex-sx,ey-sy);c.filter="none"}
+  else{
+    const blk=Math.max(s.strength,Math.round(Math.min(W,H)/curImg.minPix),2),sw=Math.max(1,Math.ceil(W/blk)),sh=Math.max(1,Math.ceil(H/blk));
+    const t=document.createElement("canvas");t.width=sw;t.height=sh;t.getContext("2d").drawImage(imgEl,X,Y,W,H,0,0,sw,sh);
+    c.imageSmoothingEnabled=false;c.drawImage(t,0,0,sw,sh,X,Y,W,H)}
+  c.restore();
 }
-function drawImg(){const cv=$("cv"),c=cv.getContext("2d");c.drawImage(imgEl,0,0);c.fillStyle="#000";boxes.forEach(b=>c.fillRect(b[0],b[1],b[2],b[3]))}
-(function(){const cv=$("cv");let st=null;const pt=e=>{const r=cv.getBoundingClientRect();return[(e.clientX-r.left)*cv.width/r.width,(e.clientY-r.top)*cv.height/r.height]};
-  cv.onpointerdown=e=>{st=pt(e);cv.setPointerCapture(e.pointerId)};
-  cv.onpointermove=e=>{if(!st)return;drawImg();const p=pt(e),c=cv.getContext("2d");c.strokeStyle="#f33";c.lineWidth=Math.max(2,cv.width/500);c.strokeRect(st[0],st[1],p[0]-st[0],p[1]-st[1])};
-  cv.onpointerup=e=>{if(!st)return;const p=pt(e),x=Math.min(st[0],p[0]),y=Math.min(st[1],p[1]),w=Math.abs(p[0]-st[0]),h=Math.abs(p[1]-st[1]);st=null;if(w>3&&h>3)boxes.push([x,y,w,h]);drawImg()}})();
-$("imgundo").onclick=()=>{boxes.pop();drawImg()};
-$("imgack").onchange=()=>{$("imgdl").disabled=!$("imgack").checked};
+function drawEd(){
+  if(!curImg)return;const cv=$("cv"),c=cv.getContext("2d");
+  if(showFinal&&finalImg){c.drawImage(finalImg,0,0);return}
+  c.drawImage(imgEl,0,0);shapes.forEach(s=>previewShape(c,s));
+  const px=scalePx();
+  shapes.forEach((s,i)=>{pathOf(c,s.pts);c.lineWidth=(i===sel?2:1)*px;c.strokeStyle=i===sel?"#ffd400":"rgba(255,255,255,.8)";c.setLineDash(i===sel?[]:[6*px,4*px]);c.stroke()});
+  c.setLineDash([]);
+  if(sel>=0&&shapes[sel])shapes[sel].pts.forEach(p=>{const h=HANDLE*px;c.fillStyle="#ffd400";c.fillRect(p[0]-h/2,p[1]-h/2,h,h);c.strokeStyle="#000";c.lineWidth=px;c.strokeRect(p[0]-h/2,p[1]-h/2,h,h)});
+  c.strokeStyle="#ff4d4d";c.lineWidth=2*px;c.setLineDash([5*px,4*px]);
+  if(drawing){const a=drawing.start,b=drawing.cur;if(tool==="rect"){c.strokeRect(a[0],a[1],b[0]-a[0],b[1]-a[1])}else{pathOf(c,ellipsePts(a[0],a[1],b[0],b[1]));c.stroke()}}
+  if(polyPts&&polyPts.length){c.beginPath();polyPts.forEach((p,i)=>i?c.lineTo(p[0],p[1]):c.moveTo(p[0],p[1]));if(hover)c.lineTo(hover[0],hover[1]);c.stroke();polyPts.forEach(p=>{c.fillStyle="#ff4d4d";c.fillRect(p[0]-3*px,p[1]-3*px,6*px,6*px)})}
+  c.setLineDash([]);
+}
+function applyZoom(){if(!curImg)return;const cv=$("cv");cv.style.width=Math.round(curImg.w*zoom)+"px";cv.style.height=Math.round(curImg.h*zoom)+"px";drawEd()}
+function fitZoom(){const w=$("imgwrap").clientWidth-4;zoom=w>0?Math.min(1,w/curImg.w):1;applyZoom()}
+$("zfit").onclick=fitZoom;$("z100").onclick=()=>{zoom=1;applyZoom()};
+
+function setTool(t){tool=t;polyPts=null;drawing=null;hover=null;document.querySelectorAll(".tool").forEach(b=>b.classList.toggle("on",b.dataset.tool===t));$("cv").style.cursor=t==="select"?"default":"crosshair";drawEd()}
+document.querySelectorAll(".tool").forEach(b=>b.onclick=()=>setTool(b.dataset.tool));
+
+function renderList(){
+  const l=$("shlist");l.innerHTML="";$("shcount").textContent="("+shapes.length+")";
+  shapes.forEach((s,i)=>{const d=document.createElement("div");d.className="item"+(i===sel?" sel":"");d.innerHTML="<span>"+(i+1)+": "+esc(s.kind||"manual")+" · "+s.mode+"</span>";d.onclick=()=>{sel=i;syncControls();renderList();drawEd()};l.appendChild(d)});
+}
+function curMode(){return document.querySelector('input[name=mode]:checked').value}
+function syncControls(){
+  if(sel>=0&&shapes[sel]){const s=shapes[sel];document.querySelector('input[name=mode][value='+s.mode+']').checked=true;$("shcolor").value=s.color;$("shstr").value=Math.min(120,s.strength);$("shstrv").textContent=s.strength}
+  $("shstr").disabled=curMode()==="fill";
+}
+function editSel(fn){if(sel<0||!shapes[sel]){syncControls();return}snap();fn(shapes[sel]);markDirty();renderList();drawEd()}
+document.querySelectorAll("input[name=mode]").forEach(r=>r.onchange=()=>{$("shstr").disabled=curMode()==="fill";editSel(s=>{s.mode=curMode()})});
+$("shcolor").oninput=()=>{document.querySelector('input[name=mode][value=fill]').checked=true;$("shstr").disabled=true;editSel(s=>{s.mode="fill";s.color=$("shcolor").value})};
+document.querySelectorAll(".sw").forEach(b=>b.onclick=()=>{$("shcolor").value=b.dataset.c;$("shcolor").oninput()});
+$("shstr").oninput=()=>{$("shstrv").textContent=$("shstr").value;editSel(s=>{s.strength=+$("shstr").value})};
+$("applyall").onclick=()=>{if(!shapes.length)return;snap();shapes.forEach(s=>{s.mode=curMode();s.color=$("shcolor").value;s.strength=+$("shstr").value});markDirty();renderList();drawEd()};
+$("shdel").onclick=delSel;function delSel(){if(sel<0)return;snap();shapes.splice(sel,1);sel=-1;markDirty();renderList();drawEd()}
+$("shundo").onclick=()=>{if(!undoS.length)return;redoS.push(JSON.stringify(shapes));shapes=JSON.parse(undoS.pop());sel=-1;markDirty();renderList();drawEd()};
+$("shredo").onclick=()=>{if(!redoS.length)return;undoS.push(JSON.stringify(shapes));shapes=JSON.parse(redoS.pop());sel=-1;markDirty();renderList();drawEd()};
+
+function addShape(pts){snap();shapes.push({id:nextId++,kind:"manual",pts:pts.map(clampP),mode:curMode(),color:$("shcolor").value,strength:+$("shstr").value});sel=shapes.length-1;markDirty();setTool("select");renderList();syncControls();drawEd()}
+function closePoly(){if(polyPts&&polyPts.length>=3)addShape(polyPts);else{polyPts=null;drawEd()}}
+function hitHandle(p){if(sel<0||!shapes[sel])return -1;const r=HANDLE*scalePx();return shapes[sel].pts.findIndex(q=>Math.hypot(q[0]-p[0],q[1]-p[1])<=r)}
+function hitShape(p){for(let i=shapes.length-1;i>=0;i--)if(inPoly(p,shapes[i].pts))return i;return -1}
+(function(){const cv=$("cv");
+  cv.onpointerdown=e=>{if(showFinal)return;e.preventDefault();cv.setPointerCapture(e.pointerId);const p=clampP(pt(e));
+    if(tool==="pipette"){const t=document.createElement("canvas");t.width=t.height=1;const tc=t.getContext("2d");tc.drawImage(imgEl,Math.floor(p[0]),Math.floor(p[1]),1,1,0,0,1,1);const d=tc.getImageData(0,0,1,1).data;
+      $("shcolor").value="#"+[d[0],d[1],d[2]].map(v=>v.toString(16).padStart(2,"0")).join("");$("shcolor").oninput();setTool("select");return}
+    if(tool==="select"){const h=hitHandle(p);
+      if(h>=0){drag={t:"v",i:h,snapped:false}}
+      else{const i=hitShape(p);if(i>=0){sel=i;drag={t:"m",last:p,snapped:false};syncControls();renderList()}else{sel=-1;renderList()}}}
+    else if(tool==="rect"||tool==="ellipse"){drawing={start:p,cur:p}}
+    else if(tool==="poly"){if(!polyPts)polyPts=[];if(polyPts.length>=3&&Math.hypot(p[0]-polyPts[0][0],p[1]-polyPts[0][1])<=12*scalePx()){closePoly();return}polyPts.push(p)}
+    drawEd()};
+  cv.onpointermove=e=>{const p=clampP(pt(e));
+    if(drag){const s=shapes[sel];if(!s)return;if(!drag.snapped){snap();drag.snapped=true}
+      if(drag.t==="v"){s.pts[drag.i]=p}else{const dx=p[0]-drag.last[0],dy=p[1]-drag.last[1],b=bbox(s.pts);
+        const ddx=Math.min(Math.max(dx,-b[0]),curImg.w-b[2]),ddy=Math.min(Math.max(dy,-b[1]),curImg.h-b[3]);s.pts=s.pts.map(q=>[q[0]+ddx,q[1]+ddy]);drag.last=p}
+      drawEd()}
+    else if(drawing){drawing.cur=p;drawEd()}
+    else if(polyPts){hover=p;drawEd()}
+    else if(tool==="select"){cv.style.cursor=hitHandle(p)>=0?"pointer":(hitShape(p)>=0?"move":"default")}};
+  cv.onpointerup=e=>{
+    if(drag){if(drag.snapped){markDirty();renderList()}drag=null}
+    if(drawing){const a=drawing.start,b=drawing.cur;drawing=null;
+      if(Math.abs(b[0]-a[0])>4&&Math.abs(b[1]-a[1])>4){addShape(tool==="rect"?[[a[0],a[1]],[b[0],a[1]],[b[0],b[1]],[a[0],b[1]]]:ellipsePts(a[0],a[1],b[0],b[1]))}else drawEd()}};
+  cv.ondblclick=e=>{if(showFinal)return;const p=clampP(pt(e));
+    if(tool==="poly"&&polyPts){while(polyPts.length>1&&Math.hypot(...polyPts[polyPts.length-1].map((v,k)=>v-polyPts[polyPts.length-2][k]))<4)polyPts.pop();closePoly();return}
+    if(tool!=="select"||sel<0||!shapes[sel])return;const s=shapes[sel],r=HANDLE*scalePx(),h=hitHandle(p);
+    if(h>=0){if(s.pts.length>3){snap();s.pts.splice(h,1);markDirty();drawEd()}return}
+    for(let i=0;i<s.pts.length;i++){const a=s.pts[i],b=s.pts[(i+1)%s.pts.length],[d]=dseg(p,a,b);if(d<=r){snap();s.pts.splice(i+1,0,p);markDirty();drawEd();return}}};
+})();
+$("imgdlg").addEventListener("keydown",e=>{
+  if(e.target&&e.target.tagName==="INPUT"&&e.target.type!=="checkbox"&&e.target.type!=="radio")return;
+  const k=e.key;
+  if(k==="Escape"&&polyPts){e.preventDefault();polyPts=null;drawEd();return}
+  if(k==="Enter"&&polyPts){e.preventDefault();closePoly();return}
+  if((k==="Delete"||k==="Backspace")&&sel>=0){e.preventDefault();delSel();return}
+  if((e.ctrlKey||e.metaKey)&&k.toLowerCase()==="z"){e.preventDefault();(e.shiftKey?$("shredo"):$("shundo")).click();return}
+  if((e.ctrlKey||e.metaKey)&&k.toLowerCase()==="y"){e.preventDefault();$("shredo").click();return}
+  if(!e.ctrlKey&&!e.metaKey&&!e.altKey){const m={v:"select",r:"rect",e:"ellipse",p:"poly",i:"pipette"}[k.toLowerCase()];if(m){e.preventDefault();setTool(m)}}
+});
+
+$("checkfinal").onclick=async()=>{
+  if(showFinal){showFinal=false;$("banner").textContent="";$("checkfinal").textContent="check final output";drawEd();return}
+  try{const r=await api("/api/image/render",{id:curImg.id,shapes:shapes.map(cleanShape)});
+    const im=new Image();im.onload=()=>{finalImg=im;showFinal=true;finalViewed=true;$("imgack").disabled=false;$("banner").textContent="FINAL OUTPUT (rendered by the server: exactly what will be saved). Click again to keep editing.";$("checkfinal").textContent="back to editing";drawEd()};im.src="data:image/png;base64,"+r.b64}
+  catch(e){log(e.message,"e")}};
+$("imgack").onchange=()=>{$("imgdl").disabled=!($("imgack").checked&&finalViewed)};
 $("imgdl").onclick=async()=>{
-  try{const r=await api("/api/image/finish",{id:curImg.id,boxes,ack:$("imgack").checked});
+  try{const r=await api("/api/image/finish",{id:curImg.id,shapes:shapes.map(cleanShape),ack:$("imgack").checked});
     const bin=atob(r.b64),u=new Uint8Array(bin.length);for(let i=0;i<bin.length;i++)u[i]=bin.charCodeAt(i);
     const base=curImg.name.replace(/\.[^.]*$/,"");download(base+".clean.png",new Blob([u],{type:"image/png"}));
-    log("downloaded "+base+".clean.png ("+boxes.length+" manual boxes)","g");$("imgdlg").close();nextImage()}
+    log("downloaded "+base+".clean.png ("+shapes.length+" shapes)","g");$("imgdlg").close();curImg=null;nextImage()}
   catch(e){log(e.message,"e")}};
-$("imgskip").onclick=()=>{log("skipped "+curImg.name,"w");$("imgdlg").close();nextImage()};
-$("imgdlg").addEventListener("cancel",()=>{setTimeout(nextImage,0)});
+$("imgskip").onclick=()=>{log("skipped "+(curImg?curImg.name:"image"),"w");$("imgdlg").close();curImg=null;nextImage()};
+$("imgdlg").addEventListener("cancel",()=>{curImg=null;setTimeout(nextImage,0)});
+
+async function nextImage(){
+  const f=imgQueue.shift();if(!f)return;
+  const b64=await readB64(f);
+  const done=busy("spin cycle: metadata strip + OCR + face detection on "+f.name+" ...");
+  try{const r=await api("/api/image/prepare",{data:b64});done();
+    curImg={id:r.id,name:f.name,w:r.w,h:r.h,minBlur:r.min_blur_ratio,minPix:r.min_pix_div,faces:r.faces};
+    shapes=r.shapes.map(s=>Object.assign({id:nextId++},s));sel=-1;undoS=[];redoS=[];finalImg=null;
+    const nt=shapes.filter(s=>s.kind==="text").length,nf=shapes.filter(s=>s.kind==="face").length;
+    log("image "+f.name+": "+nt+" text region(s), "+nf+" face(s)"+(r.faces?"":" (face detection unavailable)"),r.faces?"g":"w");
+    $("imgname").textContent=f.name;
+    $("imgwarn").innerHTML=r.info.map(w=>'<div class="note">· '+esc(w)+'</div>').join("")+r.warn.map(w=>'<div class="warn">! '+esc(w)+'</div>').join("");
+    imgEl=new Image();imgEl.onload=()=>{const cv=$("cv");cv.width=r.w;cv.height=r.h;markDirty();setTool("select");renderList();syncControls();$("imgdlg").showModal();requestAnimationFrame(fitZoom)};
+    imgEl.src="data:image/png;base64,"+r.b64;
+  }catch(e){done();log(f.name+": "+e.message,"e");nextImage()}
+}
 
 /* ---------- drag & drop, paste ---------- */
 let dragDepth=0;

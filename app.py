@@ -11,6 +11,7 @@ import json
 import os
 import sys
 import threading
+import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
@@ -46,6 +47,7 @@ class Bridge(QObject):
         threading.Thread(target=self._run, args=(cid, route, payload), daemon=True).start()
 
     def _run(self, cid, route, payload):
+        t0 = time.time()
         try:
             if route == "/api/status":
                 out = api.status("native")
@@ -55,7 +57,15 @@ class Bridge(QObject):
             out = {"error": str(e)}
         except Exception as e:  # never leak content in errors
             out = {"error": "Internal error (%s). Nothing was returned." % type(e).__name__}
-        self.result.emit(cid, json.dumps(out))
+        try:
+            payload_out = api.dumps(out)
+        except Exception as e:  # ALWAYS reply, or the page would wait forever
+            out = {"error": "Internal error (%s) encoding the result. Nothing was returned." % type(e).__name__}
+            payload_out = json.dumps(out)
+        if SELFTEST and route != "/api/preview":
+            print("[bridge] %s %.1fs %s (%d bytes)" % (route, time.time() - t0, "ERROR" if "error" in out else "ok", len(payload_out)),
+                  file=sys.stderr, flush=True)
+        self.result.emit(cid, payload_out)
 
 
 class NoNetwork(QWebEngineUrlRequestInterceptor):
@@ -164,8 +174,40 @@ def main():
     view.show()
 
     if SELFTEST:
-        shot = sys.argv[sys.argv.index("--shot") + 1] if "--shot" in sys.argv else None
-        result = {"code": 1}
+        arg = lambda name: sys.argv[sys.argv.index(name) + 1] if name in sys.argv else None
+        shot, editor_img, editor_shot = arg("--shot"), arg("--editor-image"), arg("--editor-shot")
+        expect_faces = int(arg("--expect-faces") or 0)
+        state = {"good": True}
+
+        def finish():
+            print("SELFTEST", "PASS" if state["good"] else "FAIL")
+            app.exit(0 if state["good"] else 1)
+
+        def editor_stage():
+            import base64
+            b64 = base64.b64encode(open(editor_img, "rb").read()).decode()
+            page.runJavaScript("(function(){var b=atob('%s'),u=new Uint8Array(b.length);for(var i=0;i<b.length;i++)u[i]=b.charCodeAt(i);"
+                               "handleFiles([new File([u],'fixture.png',{type:'image/png'})])})()" % b64)
+
+            def check_editor():
+                js = ("JSON.stringify({open:document.getElementById('imgdlg').open,kinds:shapes.map(function(s){return s.kind}),"
+                      "faces:!!document.querySelector('#st-faces .ok'),zoom:zoom,tools:document.querySelectorAll('.tool').length})")
+
+                def cb(raw):
+                    d = json.loads(raw)
+                    nf, nt = d["kinds"].count("face"), d["kinds"].count("text")
+                    print("editor dialog open:", d["open"], "| text shapes:", nt, "| face shapes:", nf, "| face detector indicator ok:", d["faces"],
+                          "| tools:", d["tools"])
+                    ok_ = d["open"] and nt + nf > 0 and d["tools"] == 5 and (nf >= expect_faces)
+                    if expect_faces:
+                        ok_ = ok_ and d["faces"]
+                    print("editor stage:", "ok" if ok_ else "NO")
+                    if editor_shot:
+                        print("editor screenshot:", "saved" if view.grab().save(editor_shot) else "FAILED")
+                    state["good"] = state["good"] and ok_
+                    finish()
+                page.runJavaScript(js, cb)
+            QTimer.singleShot(15000, check_editor)
 
         def check():
             js = ("JSON.stringify({live:document.getElementById('live').innerText,"
@@ -178,20 +220,21 @@ def main():
                 print("native bridge:", d["native"], "| net:", d["net"].strip())
                 print("engine indicator ok:", d["eng"], "| ocr indicator ok:", d["ocr"])
                 print("demo washed through the bridge:", "yes" if washed else "NO")
-                good = washed and d["native"] and d["eng"] and d["ocr"]
+                state["good"] = washed and d["native"] and d["eng"] and d["ocr"]
                 if shot:
                     print("screenshot:", "saved" if view.grab().save(shot) else "FAILED")
                 if "--image" in sys.argv:  # real screenshot through the bundled tesseract (regression: configs/ once missing)
                     try:
-                        res = core.wash_image(open(sys.argv[sys.argv.index("--image") + 1], "rb").read())
-                        img_ok = bool(res and res["auto_boxes"] > 0 and not any("No text detected" in w for w in res["warn"]))
-                        print("image fixture washed by bundled OCR:", "yes (%d boxes)" % res["auto_boxes"] if img_ok else "NO")
+                        res = core.wash_image(open(arg("--image"), "rb").read())
+                        img_ok = bool(res and len(res["shapes"]) > 0 and not any("No text detected" in w for w in res["warn"]))
+                        print("image fixture washed by bundled OCR:", "yes (%d shapes)" % len(res["shapes"]) if img_ok else "NO")
                     except Exception as e:
                         img_ok = False
                         print("image fixture washed by bundled OCR: NO (%s)" % type(e).__name__)
-                    good = good and img_ok
-                print("SELFTEST", "PASS" if good else "FAIL")
-                app.exit(0 if good else 1)
+                    state["good"] = state["good"] and img_ok
+                print("faces available (OpenCV + pinned model):", core.faces_available())
+                state["good"] = state["good"] and (core.faces_available() or not expect_faces)
+                editor_stage() if editor_img else finish()
             page.runJavaScript(js, cb)
 
         def poll_demo():  # wait for the page, then click "load demo"
@@ -199,7 +242,7 @@ def main():
                 QTimer.singleShot(5000, check) if ok else QTimer.singleShot(1000, poll_demo)
             page.runJavaScript("(function(){var b=document.getElementById('b-demo');if(!b)return false;b.click();return true})()", cb)
         QTimer.singleShot(2000, poll_demo)
-        QTimer.singleShot(40000, lambda: (print("SELFTEST TIMEOUT"), app.exit(3)))
+        QTimer.singleShot(90000, lambda: (print("SELFTEST TIMEOUT"), app.exit(3)))
     return app.exec()
 
 

@@ -2,6 +2,23 @@
 
 Versioning: semver. Every release = a commit, an annotated `vX.Y.Z` tag, and an AppImage (+ sha256) attached to the Gitea release.
 
+## 0.2.0
+- New: face detection (OpenCV YuNet, offline, 232 KB model bundled and pinned by SHA-256). Faces become editable shapes, pixelated by default.
+  Faces only; bodies are not detected. `faces` indicator in the header; if unavailable the editor says so loudly.
+- New: image editor. Rectangle / ellipse / polygon tools, drag corners for uneven sides, double-click an edge to add a corner or a corner to
+  remove it, move shapes, per-shape solid color (color picker, swatches, pipette), blur or pixelate with enforced minimum strengths, apply to
+  all, undo/redo, zoom, shape list. The server renders the final image; "check final output" must be viewed (and re-viewed after edits)
+  before the approval box unlocks.
+- Change: OCR boxes from the three passes are merged (45 -> ~7 shapes on a typical screenshot).
+- Fix: image dialog no longer clips the image; malformed shapes raise instead of being skipped (fail closed).
+- Perf: OCR washes all lines/words of an image in one engine call (was one call per item, ~50 ms each): 15.7 s -> ~1.6 s on a photo
+  screenshot. A test proves batched results equal one-by-one results.
+- Fix: the supplement "Name:" rule was case-insensitive over its whole pattern and could cross newlines, so it swallowed words from the
+  next line. Now one line only, case-insensitive on the keyword only (regression test).
+- Fix: face coordinates were numpy floats and broke JSON encoding, which hung the native window's spinner forever. Face values are plain
+  floats, `api.dumps` handles numpy numbers, and the native bridge always replies (even on an encoding error).
+- Note: browser mode (`./run.sh`) shows `faces` red unless OpenCV is installed on the host (`python-opencv`); the AppImage bundles its own.
+
 ## 0.1.1
 - Fix: image washing returned "No text detected" in the AppImage. The bundled tesseract lacked its `configs/` files, so it exited
   successfully with no output. Now: configs are bundled, TSV output is requested explicitly, and any "can't open"/empty-output
