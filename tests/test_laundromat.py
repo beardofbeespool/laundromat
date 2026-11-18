@@ -68,6 +68,40 @@ finally:
     (os.environ.__setitem__("TESSDATA_PREFIX", old) if old else os.environ.pop("TESSDATA_PREFIX", None))
 (ok if core._ocr_canary() else bad)("OCR canary passes")
 
+# save flow (bugs from a real session): saving must not consume the image, large photos must encode fast, JPEG/PNG choice, strip routes
+import api as _api5, base64 as _b645, io as _io5, time as _t5
+from PIL import Image as _I5
+big = _I5.new("RGB", (4000, 3000)); _px = big.load()
+for _y in range(0, 3000, 3):
+    for _x in range(0, 4000, 4): _px[_x, _y] = ((_x * 3) % 256, (_y * 5) % 256, 90)
+_bb = _io5.BytesIO(); big.save(_bb, "JPEG", quality=85); photo = _bb.getvalue()
+t0 = _t5.time(); pr = _api5.handle("/api/image/prepare", {"data": _b645.b64encode(photo).decode()}); t_prep = _t5.time() - t0
+(ok if pr["mime"] == "image/jpeg" and pr["out_fmt"] == "jpeg" else bad)("12 MP photo: editor preview is JPEG and the default save format follows the source (jpeg)")
+t0 = _t5.time(); f1 = _api5.handle("/api/image/finish", {"id": pr["id"], "shapes": []}); t_fin = _t5.time() - t0
+(ok if t_fin < 6.0 else bad)("saving a 12 MP photo takes %.1fs (was ~10 s with PNG optimize); prepare took %.1fs" % (t_fin, t_prep))
+f2 = _api5.handle("/api/image/finish", {"id": pr["id"], "shapes": []})
+(ok if f2["b64"] and f2["ext"] == "jpg" and _b645.b64decode(f2["b64"])[:2] == b"\xff\xd8" else bad)("saving twice works (the image is no longer consumed) and returns a real JPEG")
+f3 = _api5.handle("/api/image/finish", {"id": pr["id"], "shapes": [], "fmt": "png"})
+(ok if f3["ext"] == "png" and _b645.b64decode(f3["b64"])[:4] == b"\x89PNG" else bad)("format can be switched to PNG at save time")
+_api5.handle("/api/image/release", {"id": pr["id"]})
+try: _api5.handle("/api/image/finish", {"id": pr["id"], "shapes": []}); bad("finish worked after release")
+except core.UserError: ok("after release the id is gone with a clear message")
+opts = _api5.handle("/api/strip/options", {})
+(ok if len(opts["categories"]) == 12 and set(opts["levels"]) == {"everything", "privacy", "location"} else bad)("strip options route lists the 12 categories and the 3 presets")
+import strip as _st5
+_src = open("tests/test_strip.py").read().split("src, orig_im, icc = make_jpeg()")[0]
+_ns = {"__name__": "helpers", "__file__": os.path.abspath("tests/test_strip.py")}; exec(compile(_src, "helpers", "exec"), _ns)
+_jpg, _, _ = _ns["make_jpeg"]()
+_ins = _api5.handle("/api/image/inspect", {"data": _b645.b64encode(_jpg).decode()})
+(ok if "gps" in _ins["found"] and _ins["trailing"] > 0 else bad)("inspect route reports what a photo contains")
+_s = _api5.handle("/api/image/strip", {"data": _b645.b64encode(_jpg).decode()})
+(ok if _s["ext"] == "jpg" and _s["report"]["verified"] and _s["report"]["lossless"] and not _st5.inspect(_b645.b64decode(_s["b64"]))["found"] else bad)("strip route: default level removes everything, lossless, verified")
+_s2 = _api5.handle("/api/image/strip", {"data": _b645.b64encode(_jpg).decode(), "level": "custom", "remove": ["gps"]})
+_f2 = _st5.inspect(_b645.b64decode(_s2["b64"]))["found"]
+(ok if "gps" not in _f2 and "camera" in _f2 else bad)("strip route: custom selection removes only what was ticked")
+try: _api5.handle("/api/image/strip", {"data": _b645.b64encode(b"nope").decode()}); bad("strip accepted garbage")
+except core.UserError: ok("strip route rejects non-images with a clean error")
+
 # polygon fill rule: nonzero winding (same as the editor's canvas), proven against a brute-force winding number
 import math as _m, random
 from PIL import Image as _I

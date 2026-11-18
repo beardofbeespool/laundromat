@@ -2,6 +2,22 @@
 
 Versioning: semver. Every release = a commit, an annotated `vX.Y.Z` tag, and an AppImage (+ sha256) attached to the Gitea release.
 
+## 0.3.0
+- New: **strip metadata only** for JPEG/PNG (and WebP/TIFF/BMP/GIF re-encoded), no OCR/faces needed. Default = remove EVERYTHING (GPS, dates, camera,
+  serial numbers, owner/copyright/description, software, maker note, exposure, XMP, IPTC, comments, embedded thumbnails and anything appended after the
+  image). Levels: everything (default) / privacy (keeps exposure settings) / location only (GPS + XMP) / custom (tick categories). A report lists what
+  was found, removed and kept, and the output is re-inspected and marked "verified clean". JPEG and PNG are rewritten at segment/chunk level so the
+  picture data is copied byte for byte (pixels identical, tested). Orientation and the colour profile are kept by default (each can be unticked; dropping
+  orientation bakes the rotation in, re-encoding JPEG).
+- New: dropping or opening images now asks "edit & redact" or "strip metadata only" (remember-for-session tickbox); new action "strip metadata only…" (Alt+S);
+  dialog shows what each file contains before you decide; settings are remembered. CLI: `laundromat strip FILE... [--level ...] [--inspect]`.
+- Fix: "Image expired. Wash it again." when saving. The image was consumed by the first save, so repeat clicks failed; saving is now repeatable and the
+  editor releases the image when it closes. The save button disables with a "saving..." status while working.
+- Fix: saving a big photo was very slow (PNG optimize ~10 s). Saving now follows the source (JPEG in -> JPEG q95 out, with a JPEG/PNG selector); large
+  photos preview as JPEG in the editor; the saved file is still rendered from the original pixels. The colour profile is kept on save.
+- Fix: the native save dialog could open BEHIND the app window. It is now Qt's own always-on-top dialog; multi-file saves ask for a folder once.
+- Build: strip.py is bundled; the container self-test checks the stripper in the bundled Python.
+
 ## 0.2.8
 - Fix: the flagged banner pushed the clean pane's text down, so lines no longer lined up with the dirty pane. The banner now sits in a strip
   above BOTH panes (explicit grid rows, no gap when hidden), so line N is at the same height in both panes whether or not it is showing.

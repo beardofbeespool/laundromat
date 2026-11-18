@@ -5,6 +5,7 @@
     some-command | laundromat wash [--strict]  stdin -> stdout filter (exit 3 withheld, 4 = flagged: redacted but review it)
     laundromat wash FILE... [-r] [-o DIR]      writes NAME.clean.EXT next to (or into DIR); never in place
     laundromat blacklist add-stdin|add|check|remove|count   shared hashed blacklist (replaces pii-blacklist)
+    laundromat strip FILE... [--level everything|privacy|location|custom] [--inspect]   metadata only, JPEG/PNG pixels untouched
     laundromat check                           self-test the engine, OCR and canary
 
 Self-hosting on a LAN: `serve --host 0.0.0.0` REQUIRES LAUNDROMAT_PASSWORD (HTTP basic auth, any username).
@@ -144,9 +145,9 @@ def serve(host, port):
 
 
 # --------------------------------------------------------------------------- cli
-def out_path(src, outdir, kind):
+def out_path(src, outdir, kind, img_ext=None):
     base, ext = os.path.splitext(os.path.basename(src))
-    name = "%s.clean%s" % (base, ".png" if kind == "image" else ext)
+    name = "%s.clean%s" % (base, ("." + (img_ext or "png")) if kind == "image" else ext)
     return os.path.join(outdir or os.path.dirname(os.path.abspath(src)), name)
 
 
@@ -190,7 +191,7 @@ def cmd_wash(a):
             if info.get("flagged"):
                 print("FLAGGED  %s (%s): review before use" % (f, info.get("why")), file=sys.stderr)
                 rc = rc or 4
-            dest = out_path(f, a.output, kind)
+            dest = out_path(f, a.output, kind, info.get("ext"))
             if os.path.exists(dest) and not a.force:
                 print("EXISTS   %s (use --force)" % dest, file=sys.stderr)
                 rc = rc or 1
@@ -202,6 +203,63 @@ def cmd_wash(a):
             note = "  (images: auto-redaction only, review before use)" if kind == "image" else ""
             print("washed   %s -> %s  [%d redactions]%s" % (f, dest, info.get("redactions", 0), note))
         except core.UserError as e:
+            print("SKIPPED  %s: %s" % (f, e), file=sys.stderr)
+            rc = rc or 1
+    return rc
+
+
+def cmd_strip(a):
+    """Strip metadata only: no OCR, no face detection, no pixel changes for JPEG/PNG."""
+    import strip
+    files = []
+    for p in a.paths:
+        if os.path.isdir(p):
+            if not a.recursive:
+                print("laundromat: %s is a directory (use -r)" % p, file=sys.stderr)
+                continue
+            for root, _, names in os.walk(p):
+                files += [os.path.join(root, n) for n in sorted(names)]
+        else:
+            files.append(p)
+    remove = [x for x in (a.remove or "").split(",") if x]
+    rc = 0
+    for f in files:
+        if ".clean." in os.path.basename(f):
+            continue
+        try:
+            with open(f, "rb") as fh:
+                data = fh.read()
+            if a.inspect:
+                info = strip.inspect(data)
+                found = ", ".join("%s x%d" % (strip.LABEL[c], n) for c, n in info["found"].items()) or "none"
+                extra = []
+                if info["trailing"]:
+                    extra.append("trailing data %d bytes" % info["trailing"])
+                if info["icc"]:
+                    extra.append("color profile")
+                print("%s: %s%s" % (f, found, ("  [" + "; ".join(extra) + "]") if extra else ""))
+                continue
+            out, ext, rep = strip.strip(data, level=a.level, remove=remove, keep_orientation=not a.drop_orientation,
+                                        keep_icc=not a.drop_icc)
+            dest = os.path.join(a.output or os.path.dirname(os.path.abspath(f)),
+                                "%s.clean.%s" % (os.path.splitext(os.path.basename(f))[0], ext))
+            if os.path.exists(dest) and not a.force:
+                print("EXISTS   %s (use --force)" % dest, file=sys.stderr)
+                rc = rc or 1
+                continue
+            if a.output:
+                os.makedirs(a.output, exist_ok=True)
+            with open(dest, "wb") as fh:
+                fh.write(out)
+            print("stripped %s -> %s\n         removed: %s\n         kept: %s\n         %s, %d -> %d bytes%s" % (
+                f, dest, "; ".join(rep["removed"]) or "nothing", "; ".join(rep["kept"]) or "nothing",
+                "lossless (pixels untouched)" if rep["lossless"] else "re-encoded", rep["bytes_in"], rep["bytes_out"],
+                "" if rep["verified"] else "\n         WARNING: could not verify the output is clean: " + ", ".join(rep["leftover"])))
+            for n in rep["notes"]:
+                print("         note: " + n)
+            if not rep["verified"]:
+                rc = rc or 4
+        except ValueError as e:
             print("SKIPPED  %s: %s" % (f, e), file=sys.stderr)
             rc = rc or 1
     return rc
@@ -241,6 +299,16 @@ def main(argv):
     w.add_argument("-o", "--output")
     w.add_argument("--force", action="store_true")
     w.add_argument("--strict", action="store_true", help="withhold ALL output if anything may remain (used by tools/wash)")
+    st = sub.add_parser("strip", help="strip image metadata only (no OCR/faces; JPEG/PNG pixels untouched)")
+    st.add_argument("paths", nargs="+")
+    st.add_argument("--level", choices=["everything", "privacy", "location", "custom"], default="everything")
+    st.add_argument("--remove", help="with --level custom: comma list of gps,date,camera,serial,owner,software,maker,exposure,xmp,iptc,comment,other")
+    st.add_argument("--drop-orientation", action="store_true", help="bake the rotation into the pixels (re-encodes JPEG)")
+    st.add_argument("--drop-icc", action="store_true", help="also remove the color profile")
+    st.add_argument("--inspect", action="store_true", help="only list what metadata each file contains")
+    st.add_argument("-r", "--recursive", action="store_true")
+    st.add_argument("-o", "--output")
+    st.add_argument("--force", action="store_true")
     b = sub.add_parser("blacklist", help="manage the shared hashed blacklist (replaces pii-blacklist)")
     b.add_argument("action", choices=["add-stdin", "add", "check", "remove", "count"])
     b.add_argument("terms", nargs="*")
@@ -251,6 +319,8 @@ def main(argv):
             return serve(a.host, a.port) or 0
         if a.cmd == "wash":
             return cmd_wash(a)
+        if a.cmd == "strip":
+            return cmd_strip(a)
         if a.cmd == "blacklist":
             return cmd_blacklist(a)
         if a.cmd == "check":

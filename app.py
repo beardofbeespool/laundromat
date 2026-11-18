@@ -49,6 +49,16 @@ ALLOWED_SCHEMES = {"data", "blob", "about", "qrc"}
 
 
 _FIRST_CALL = []
+BATCH = {"on": False, "dir": None}   # multi-file saves: ask for a folder once, then save the rest there
+
+
+def unique_path(folder, name):
+    base, ext = os.path.splitext(name)
+    p, n = os.path.join(folder, name), 1
+    while os.path.exists(p):
+        p = os.path.join(folder, "%s (%d)%s" % (base, n, ext))
+        n += 1
+    return p
 
 
 class Bridge(QObject):
@@ -62,7 +72,11 @@ class Bridge(QObject):
     def _run(self, cid, route, payload):
         t0 = time.time()
         try:
-            if route == "/api/status":
+            if route == "/native/batch":
+                BATCH["on"] = bool(json.loads(payload or "{}").get("on"))
+                BATCH["dir"] = None
+                out = {"ok": True}
+            elif route == "/api/status":
                 if not _FIRST_CALL:
                     _FIRST_CALL.append(1)
                     trace("page is up (first bridge call from the UI)")
@@ -179,12 +193,28 @@ def main():
     page.setWebChannel(channel, QWebEngineScript.ScriptWorldId.MainWorld)
 
     def on_download(d):
-        start = os.path.join(QStandardPaths.writableLocation(QStandardPaths.StandardLocation.DownloadLocation),
-                             d.downloadFileName())
-        path, _ = QFileDialog.getSaveFileName(view, "Save cleaned file", start)
-        if not path:
-            d.cancel()
-            return
+        name = d.downloadFileName()
+        if BATCH["on"] and BATCH["dir"]:
+            path = unique_path(BATCH["dir"], name)
+        else:
+            # Qt's own (non-native) dialog, parented to the app window and kept on top. The system portal dialog used before could
+            # open BEHIND the app window, so saving looked like it did nothing.
+            dlg = QFileDialog(view, "Save cleaned file")
+            dlg.setAcceptMode(QFileDialog.AcceptMode.AcceptSave)
+            dlg.setOption(QFileDialog.Option.DontUseNativeDialog, True)
+            dlg.setWindowFlag(Qt.WindowType.WindowStaysOnTopHint, True)
+            dlg.setDirectory(BATCH["dir"] or QStandardPaths.writableLocation(QStandardPaths.StandardLocation.DownloadLocation))
+            dlg.selectFile(name)
+            dlg.resize(780, 500)
+            dlg.show()
+            dlg.raise_()
+            dlg.activateWindow()
+            if not dlg.exec():
+                d.cancel()
+                return
+            path = dlg.selectedFiles()[0]
+            if BATCH["on"]:
+                BATCH["dir"] = os.path.dirname(path)
         d.setDownloadDirectory(os.path.dirname(path))
         d.setDownloadFileName(os.path.basename(path))
         d.accept()
@@ -223,6 +253,7 @@ def main():
     if SELFTEST:
         arg = lambda name: sys.argv[sys.argv.index(name) + 1] if name in sys.argv else None
         shot, editor_img, editor_shot = arg("--shot"), arg("--editor-image"), arg("--editor-shot")
+        strip_img, strip_shot = arg("--strip-image"), arg("--strip-shot")
         expect_faces = int(arg("--expect-faces") or 0)
         state = {"good": True}
 
@@ -255,6 +286,28 @@ def main():
                     finish()
                 page.runJavaScript(js, cb)
             QTimer.singleShot(15000, check_editor)
+
+        def strip_stage(next_stage):
+            """The strip-metadata dialog must open, list what the photo contains, and preselect 'everything' (all 12 categories)."""
+            import base64
+            b64 = base64.b64encode(open(strip_img, "rb").read()).decode()
+            page.runJavaScript("(function(){var b=atob('%s'),u=new Uint8Array(b.length);for(var i=0;i<b.length;i++)u[i]=b.charCodeAt(i);"
+                               "openStrip([new File([u],'photo.jpg',{type:'image/jpeg'})])})()" % b64)
+            probe = ("JSON.stringify({open:document.getElementById('stripdlg').open,files:document.getElementById('stripfiles').innerText,"
+                     "cats:document.querySelectorAll('#scats input').length,checked:document.querySelectorAll('#scats input:checked').length,"
+                     "level:document.querySelector('input[name=slevel]:checked').value,keepori:document.getElementById('keepori').checked})")
+
+            def cb3(raw):
+                d = json.loads(raw)
+                good3 = d["open"] and "GPS location" in d["files"] and d["cats"] == 12 and d["checked"] == 12 and d["level"] == "everything" and d["keepori"]
+                print("strip dialog:", "ok" if good3 else "NO", "| opens: %s, categories: %d, preselected: %d, level: %s" % (d["open"], d["cats"], d["checked"], d["level"]))
+                print("strip dialog lists the photo's metadata (GPS found):", "yes" if "GPS location" in d["files"] else "NO")
+                if strip_shot:
+                    print("strip screenshot:", "saved" if view.grab().save(strip_shot) else "FAILED")
+                state["good"] = state["good"] and good3
+                page.runJavaScript("document.getElementById('stripdlg').close();0")
+                QTimer.singleShot(400, next_stage)
+            QTimer.singleShot(4500, lambda: page.runJavaScript(probe, cb3))
 
         def align_stage(next_stage):
             """Regression: the flagged banner once pushed the clean pane's text down so the two panes' lines no longer lined up."""
@@ -298,9 +351,24 @@ def main():
                         img_ok = False
                         print("image fixture washed by bundled OCR: NO (%s)" % type(e).__name__)
                     state["good"] = state["good"] and img_ok
+                try:  # the metadata stripper must work in the bundled Python/Pillow too
+                    import strip as _strip
+                    from PIL import Image as _Image
+                    import io as _io
+                    _im = _Image.new("RGB", (64, 48), (10, 20, 30))
+                    _ex = _Image.Exif()
+                    _ex[0x010F] = "FakeCam"
+                    _b = _io.BytesIO()
+                    _im.save(_b, "JPEG", exif=_ex.tobytes())
+                    _out, _ext, _rep = _strip.strip(_b.getvalue())
+                    strip_ok = _ext == "jpg" and _rep["verified"] and b"FakeCam" not in _out
+                except Exception:
+                    strip_ok = False
+                print("metadata strip works in the bundled Python:", "yes" if strip_ok else "NO")
+                state["good"] = state["good"] and strip_ok
                 print("faces available (OpenCV + pinned model):", core.faces_available())
                 state["good"] = state["good"] and (core.faces_available() or not expect_faces)
-                align_stage(editor_stage if editor_img else finish)
+                align_stage((lambda: strip_stage(editor_stage if editor_img else finish)) if strip_img else (editor_stage if editor_img else finish))
             page.runJavaScript(js, cb)
 
         def poll_demo():  # wait for the page, then click "load demo"

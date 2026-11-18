@@ -187,6 +187,7 @@ input[type=color]{width:52px;height:30px;padding:0;border:1px solid var(--acc);b
           <button class="act" id="b-dl"><span class="hk">d</span>download clean</button>
           <button class="act" id="b-open"><span class="hk">o</span>open files…</button>
           <button class="act" id="b-img"><span class="hk">i</span>wash an image…</button>
+          <button class="act" id="b-strip"><span class="hk">s</span>strip metadata only…</button>
           <button class="act" id="b-new"><span class="hk">n</span>new window</button>
           <button class="act" id="b-clear"><span class="hk">x</span>clear window</button>
           <hr>
@@ -203,6 +204,7 @@ input[type=color]{width:52px;height:30px;padding:0;border:1px solid var(--acc);b
 <div id="drop">▼ DROP FILES TO WASH ▼</div>
 <input type="file" id="fi" multiple hidden>
 <input type="file" id="fimg" accept="image/*" multiple hidden>
+<input type="file" id="fstrip" accept="image/*" multiple hidden>
 
 <dialog id="termdlg"><form method="dialog">
   <h3>add terms to the blacklist</h3>
@@ -210,6 +212,35 @@ input[type=color]{width:52px;height:30px;padding:0;border:1px solid var(--acc);b
   <textarea id="termbox" spellcheck="false"></textarea>
   <div class="drow"><button class="btn" value="ok" id="termok">add</button><button class="btn" value="cancel">cancel</button></div>
 </form></dialog>
+
+<dialog id="imgchoice">
+  <h3>images: what should I do?</h3>
+  <div id="chtext" class="note" style="margin-bottom:10px"></div>
+  <div class="drow">
+    <button class="btn" id="ch-edit" title="OCR finds text, faces are detected; you review and edit the shapes">edit &amp; redact (text + faces)</button>
+    <button class="btn" id="ch-strip" title="remove EXIF/GPS/etc only; JPEG and PNG pixels are not touched">strip metadata only</button>
+    <button class="btn" id="ch-cancel">cancel</button>
+  </div>
+  <label class="note" style="display:block;margin-top:10px"><input type="checkbox" id="ch-remember"> remember my choice until the app is closed</label>
+</dialog>
+
+<dialog id="stripdlg">
+  <h3>strip metadata <span id="stripcount" class="note"></span></h3>
+  <div id="stripfiles" class="note" style="max-height:130px;overflow:auto;margin-bottom:8px"></div>
+  <div class="grp"><div class="gt">how much to remove</div>
+    <label style="display:block"><input type="radio" name="slevel" value="everything" checked> <b>everything</b> <span class="note">(default) GPS, dates, camera, serial numbers, owner, software, maker data, exposure, XMP, IPTC, comments</span></label>
+    <label style="display:block"><input type="radio" name="slevel" value="privacy"> <b>privacy</b> <span class="note">everything identifying or locating; keeps exposure settings (ISO, aperture, shutter)</span></label>
+    <label style="display:block"><input type="radio" name="slevel" value="location"> <b>location only</b> <span class="note">GPS, and XMP (which can repeat it); everything else stays</span></label>
+    <label style="display:block"><input type="radio" name="slevel" value="custom"> <b>custom</b> <span class="note">tick exactly what to remove below</span></label>
+  </div>
+  <div class="grp"><div class="gt">categories <span class="note">checked = removed · numbers = how many found in your file(s)</span></div><div id="scats"></div></div>
+  <div class="grp">
+    <label style="display:block"><input type="checkbox" id="keepori" checked> keep orientation (the rotate flag) <span class="note">removing it would turn some photos sideways, so unticking it bakes the rotation into the pixels (JPEG is re-encoded)</span></label>
+    <label style="display:block"><input type="checkbox" id="keepicc" checked> keep the color profile <span class="note">not personal; removing it can shift colors</span></label>
+    <div class="note" style="margin-top:4px">always removed: embedded thumbnails, extra embedded images, anything appended after the image. JPEG/PNG pixels are never touched.</div>
+  </div>
+  <div class="drow"><button class="btn" id="strip-go">strip &amp; save</button><button class="btn" id="strip-cancel">cancel</button></div>
+</dialog>
 
 <dialog id="imgdlg">
   <h3>spin cycle · <span id="imgname"></span></h3>
@@ -254,7 +285,8 @@ input[type=color]{width:52px;height:30px;padding:0;border:1px solid var(--acc);b
   </div>
   <div id="imgwarn" style="margin-top:6px"></div>
   <div class="drow">
-    <button class="btn" id="imgdl">download png</button>
+    <label class="note">save as <select id="outfmt"><option value="jpeg">JPEG (smaller)</option><option value="png">PNG (lossless, large)</option></select></label>
+    <button class="btn" id="imgdl">save image</button>
     <button class="btn" id="imgskip">skip</button>
     <span class="note">ellipses: corners scale evenly, edges stretch one side, Shift on a corner stretches freely. "check final output" is an optional preview of exactly what gets saved.</span>
   </div>
@@ -446,13 +478,25 @@ $("b-clear").onclick=()=>{$("ta").value="";saveCur();preview(true);log("window c
 $("b-new").onclick=()=>newWin();
 $("b-open").onclick=()=>$("fi").click();$("b-img").onclick=()=>$("fimg").click();
 $("fi").onchange=e=>{handleFiles([...e.target.files]);e.target.value=""};
-$("fimg").onchange=e=>{handleFiles([...e.target.files]);e.target.value=""};
+$("fimg").onchange=e=>{handleFiles([...e.target.files],"edit");e.target.value=""};
+$("fstrip").onchange=e=>{handleFiles([...e.target.files],"strip");e.target.value=""};
+$("b-strip").onclick=()=>$("fstrip").click();
 
 /* ---------- files: text -> windows, images -> spin cycle ---------- */
 const imgQueue=[];
-function handleFiles(list){
+let imgMode=null,choiceFiles=[];
+function routeImages(imgs,forced){
+  if(!imgs.length)return;const mode=forced||imgMode;
+  if(mode==="edit"){imgs.forEach(f=>imgQueue.push(f));if(!$("imgdlg").open)nextImage()}
+  else if(mode==="strip"){openStrip(imgs)}
+  else{choiceFiles=imgs;$("chtext").textContent=imgs.length+" image"+(imgs.length>1?"s":"")+": edit & redact them (finds text and faces, you review), or just remove the metadata?";$("imgchoice").showModal()}}
+function choose(mode){const f=choiceFiles;if($("ch-remember").checked){imgMode=mode;log("images will be handled as '"+(mode==="edit"?"edit & redact":"strip metadata only")+"' until the app is closed","w")}
+  $("imgchoice").close();routeImages(f,mode)}
+$("ch-edit").onclick=()=>choose("edit");$("ch-strip").onclick=()=>choose("strip");$("ch-cancel").onclick=()=>$("imgchoice").close();
+function handleFiles(list,forced){
+  const imgs=[];
   for(const f of list){
-    if(f.type.startsWith("image/")){imgQueue.push(f)}
+    if(f.type.startsWith("image/")){imgs.push(f)}
     else if(f.size>8e6){log(f.name+": too big for the browser view; use `laundromat wash` on the CLI","w")}
     else{const r=new FileReader();r.onload=()=>{const t=String(r.result);
         if(t.includes("\u0000")||t.includes("�")&&t.split("�").length>20){log(f.name+": not a text file, skipped","w");return}
@@ -460,8 +504,51 @@ function handleFiles(list){
         checkWin(wins[cur]);
         log("loaded "+f.name+" ("+t.length+" chars)")};r.readAsText(f)}
   }
-  if(imgQueue.length&&!$("imgdlg").open)nextImage();
+  routeImages(imgs,forced);
 }
+/* ---------- strip metadata only ---------- */
+let stripOpts=null,stripFiles=[];
+function curLevel(){return document.querySelector("input[name=slevel]:checked").value}
+function checkedCats(){return[...document.querySelectorAll("#scats input:checked")].map(i=>i.dataset.cat)}
+function savePrefs(){lsSet("stripPrefs",JSON.stringify({level:curLevel(),remove:checkedCats(),keepOri:$("keepori").checked,keepIcc:$("keepicc").checked}))}
+function applyLevel(){const lv=curLevel(),boxes=document.querySelectorAll("#scats input");
+  if(lv!=="custom"){const set=new Set(stripOpts.levels[lv]);boxes.forEach(b=>{b.checked=set.has(b.dataset.cat);b.disabled=true})}else boxes.forEach(b=>b.disabled=false);savePrefs()}
+async function openStrip(files){
+  if(!stripOpts)stripOpts=await api("/api/strip/options",{});
+  stripFiles=files;
+  if(!$("scats").children.length){stripOpts.categories.forEach(c=>{const l=document.createElement("label");l.style.display="block";
+    l.innerHTML='<input type="checkbox" data-cat="'+c.id+'"> '+esc(c.label)+' <span class="note" id="f-'+c.id+'"></span>';l.querySelector("input").onchange=savePrefs;$("scats").appendChild(l)})}
+  let pr={};try{pr=JSON.parse(lsGet("stripPrefs","{}"))||{}}catch(e){}
+  const lv=pr.level||"everything";(document.querySelector("input[name=slevel][value="+lv+"]")||document.querySelector("input[name=slevel][value=everything]")).checked=true;
+  $("keepori").checked=pr.keepOri!==false;$("keepicc").checked=pr.keepIcc!==false;
+  applyLevel();if(lv==="custom"&&pr.remove){const s=new Set(pr.remove);document.querySelectorAll("#scats input").forEach(b=>b.checked=s.has(b.dataset.cat))}
+  stripOpts.categories.forEach(c=>{$("f-"+c.id).textContent=""});
+  $("stripcount").textContent="("+files.length+" file"+(files.length>1?"s":"")+")";$("stripfiles").textContent="looking inside the file(s)…";$("stripdlg").showModal();
+  const lines=[],tot={};
+  for(const f of files.slice(0,40)){try{const r=await api("/api/image/inspect",{data:await readB64(f)});
+      const bits=Object.keys(r.found).map(k=>r.labels[k]+" ×"+r.found[k]);if(r.trailing)bits.push("data appended after the image ("+r.trailing+" bytes)");
+      lines.push(f.name+": "+(bits.join(", ")||"no metadata found"));for(const k in r.found)tot[k]=(tot[k]||0)+r.found[k]}
+    catch(e){lines.push(f.name+": "+e.message)}}
+  if(files.length>40)lines.push("… and "+(files.length-40)+" more");
+  $("stripfiles").innerHTML=lines.map(l=>"<div>"+esc(l)+"</div>").join("");
+  for(const k in tot){$("f-"+k).textContent="("+tot[k]+")"}}
+document.querySelectorAll("input[name=slevel]").forEach(r=>r.onchange=applyLevel);
+$("keepori").onchange=$("keepicc").onchange=savePrefs;
+$("strip-cancel").onclick=()=>$("stripdlg").close();
+$("strip-go").onclick=async()=>{
+  const files=stripFiles,lv=curLevel(),rm=checkedCats(),ko=$("keepori").checked,ki=$("keepicc").checked;savePrefs();$("stripdlg").close();
+  if(window.__NATIVE__&&files.length>1){try{await api("/native/batch",{on:true});log("batch: choose a folder once; the rest save there automatically","w")}catch(e){}}
+  let n=0;
+  for(const f of files){const done=busy("stripping metadata: "+f.name+" ...");
+    try{const r=await api("/api/image/strip",{data:await readB64(f),level:lv,remove:rm,keep_orientation:ko,keep_icc:ki});done();
+      const bin=atob(r.b64),u=new Uint8Array(bin.length);for(let i=0;i<bin.length;i++)u[i]=bin.charCodeAt(i);
+      const nm=f.name.replace(/\.[^.]*$/,"")+".clean."+r.ext;download(nm,new Blob([u],{type:r.mime}));
+      const p=r.report;log(f.name+": removed "+(p.removed.join(", ")||"nothing")+" | kept "+(p.kept.join(", ")||"nothing")+" | "+(p.lossless?"lossless, pixels untouched":"re-encoded")+(p.verified?" | verified clean":" | NOT VERIFIED, left: "+p.leftover.join(", ")),p.verified?"g":"w");
+      p.notes.forEach(t=>log("  note: "+t,"w"));n++}
+    catch(e){done();log(f.name+": "+e.message,"e")}}
+  if(window.__NATIVE__&&files.length>1){try{await api("/native/batch",{on:false})}catch(e){}}
+  log("metadata strip finished: "+n+" of "+files.length+" file(s) done","g")};
+
 /* ---------- image editor: shapes (rect / ellipse / polygon) with solid | blur | pixelate; server renders the final ---------- */
 let curImg=null,imgEl=null,shapes=[],sel=-1,selSet=new Set(),lastClick=-1,tool="select",undoS=[],redoS=[],finalImg=null,showFinal=false,finalViewed=false,zoom=1,nextId=1;
 let drag=null,drawing=null,polyPts=null,hover=null;
@@ -626,30 +713,34 @@ $("imgdlg").addEventListener("keydown",e=>{
 $("checkfinal").onclick=async()=>{
   if(showFinal){showFinal=false;$("banner").textContent="";$("checkfinal").textContent="check final output";drawEd();return}
   try{const r=await api("/api/image/render",{id:curImg.id,shapes:shapes.map(cleanShape)});
-    const im=new Image();im.onload=()=>{finalImg=im;showFinal=true;$("banner").textContent="FINAL OUTPUT (rendered by the server: exactly what will be saved). Click again to keep editing.";$("checkfinal").textContent="back to editing";drawEd()};im.src="data:image/png;base64,"+r.b64}
+    const im=new Image();im.onload=()=>{finalImg=im;showFinal=true;$("banner").textContent="FINAL OUTPUT (rendered by the server: exactly what will be saved). Click again to keep editing.";$("checkfinal").textContent="back to editing";drawEd()};im.src="data:"+r.mime+";base64,"+r.b64}
   catch(e){log(e.message,"e")}};
+function releaseImg(){if(curImg)api("/api/image/release",{id:curImg.id}).catch(()=>{})}
 $("imgdl").onclick=async()=>{
-  try{const r=await api("/api/image/finish",{id:curImg.id,shapes:shapes.map(cleanShape)});
+  if($("imgdl").disabled)return;$("imgdl").disabled=true;
+  const done=busy("saving: rendering the final pixels ...");
+  try{const r=await api("/api/image/finish",{id:curImg.id,shapes:shapes.map(cleanShape),fmt:$("outfmt").value});done();
     const bin=atob(r.b64),u=new Uint8Array(bin.length);for(let i=0;i<bin.length;i++)u[i]=bin.charCodeAt(i);
-    const base=curImg.name.replace(/\.[^.]*$/,"");download(base+".clean.png",new Blob([u],{type:"image/png"}));
-    log("downloaded "+base+".clean.png ("+shapes.length+" shapes)","g");$("imgdlg").close();curImg=null;nextImage()}
-  catch(e){log(e.message,"e")}};
-$("imgskip").onclick=()=>{log("skipped "+(curImg?curImg.name:"image"),"w");$("imgdlg").close();curImg=null;nextImage()};
-$("imgdlg").addEventListener("cancel",()=>{curImg=null;setTimeout(nextImage,0)});
+    const nm=curImg.name.replace(/\.[^.]*$/,"")+".clean."+r.ext;download(nm,new Blob([u],{type:r.mime}));
+    log("save dialog opened for "+nm+" ("+shapes.length+" shapes). If you do not see it, look for a window titled 'Save cleaned file'.","g");
+    releaseImg();$("imgdlg").close();curImg=null;nextImage()}
+  catch(e){done();log(e.message,"e");$("imgdl").disabled=false}};
+$("imgskip").onclick=()=>{log("skipped "+(curImg?curImg.name:"image"),"w");releaseImg();$("imgdlg").close();curImg=null;nextImage()};
+$("imgdlg").addEventListener("cancel",()=>{releaseImg();curImg=null;setTimeout(nextImage,0)});
 
 async function nextImage(){
   const f=imgQueue.shift();if(!f)return;
   const b64=await readB64(f);
   const done=busy("spin cycle: metadata strip + OCR + face detection on "+f.name+" ...");
   try{const r=await api("/api/image/prepare",{data:b64});done();
-    curImg={id:r.id,name:f.name,w:r.w,h:r.h,minBlur:r.min_blur_ratio,minPix:r.min_pix_div,faces:r.faces};
+    curImg={id:r.id,name:f.name,w:r.w,h:r.h,minBlur:r.min_blur_ratio,minPix:r.min_pix_div,faces:r.faces};$("outfmt").value=r.out_fmt;$("imgdl").disabled=false;
     selSet=new Set();lastClick=-1;shapes=r.shapes.map(s=>{const o=Object.assign({id:nextId++},s);if(s.ell){o.e={cx:s.ell[0],cy:s.ell[1],rx:s.ell[2],ry:s.ell[3]};syncPts(o)}return o});sel=-1;undoS=[];redoS=[];finalImg=null;
     const nt=shapes.filter(s=>s.kind==="text").length,nf=shapes.filter(s=>s.kind==="face").length;
     log("image "+f.name+": "+nt+" text region(s), "+nf+" face(s)"+(r.faces?"":" (face detection unavailable)"),r.faces?"g":"w");
     $("imgname").textContent=f.name;
     $("imgwarn").innerHTML=r.info.map(w=>'<div class="note">· '+esc(w)+'</div>').join("")+r.warn.map(w=>'<div class="warn">! '+esc(w)+'</div>').join("");
     imgEl=new Image();imgEl.onload=()=>{const cv=$("cv");cv.width=r.w;cv.height=r.h;markDirty();setTool("select");renderList();syncControls();$("imgdlg").showModal();requestAnimationFrame(fitZoom)};
-    imgEl.src="data:image/png;base64,"+r.b64;
+    imgEl.src="data:"+r.mime+";base64,"+r.b64;
   }catch(e){done();log(f.name+": "+e.message,"e");nextImage()}
 }
 
@@ -675,7 +766,7 @@ function loadDemo(){if(wins.length===1&&!wins[0].text&&wins[0].name==="scratch")
 $("b-demo").onclick=loadDemo;
 
 /* ---------- keyboard: alt+letter ---------- */
-const KEYS={b:actBlacklist,e:()=>$("b-terms").click(),a:actAllow,k:actBlock,r:actReset,y:actCopy,d:actDownload,o:()=>$("fi").click(),i:()=>$("fimg").click(),n:()=>newWin(),x:()=>$("b-clear").click(),m:loadDemo,h:()=>$("b-theme").click()};
+const KEYS={b:actBlacklist,e:()=>$("b-terms").click(),a:actAllow,k:actBlock,r:actReset,y:actCopy,d:actDownload,o:()=>$("fi").click(),i:()=>$("fimg").click(),s:()=>$("fstrip").click(),n:()=>newWin(),x:()=>$("b-clear").click(),m:loadDemo,h:()=>$("b-theme").click()};
 document.addEventListener("keydown",e=>{if(!e.altKey||e.ctrlKey||e.metaKey)return;const f=KEYS[(e.key||"").toLowerCase()];if(f){e.preventDefault();f()}});
 
 /* ---------- go ---------- */

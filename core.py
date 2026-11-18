@@ -12,6 +12,7 @@ import io
 import math
 import os
 import re
+import struct
 import subprocess
 import sys
 import tempfile
@@ -264,6 +265,7 @@ def load_clean_image(data):
         im = Image.open(io.BytesIO(data))
         if im.width * im.height > MAX_PIXELS:
             raise UserError("Image is too large.")
+        src_format, icc = im.format, im.info.get("icc_profile")  # the colour profile is not personal; dropping it shifts colours
         im.load()
     except UserError:
         raise
@@ -279,6 +281,9 @@ def load_clean_image(data):
         im = im.convert("RGB")
     clean = Image.new("RGB", im.size)
     clean.paste(im)
+    if icc:
+        clean.info["icc_profile"] = icc
+    clean.info["src_format"] = src_format
     return clean
 
 
@@ -368,9 +373,30 @@ def ocr_boxes(img):
 
 
 def png_bytes(img):
+    return encode_image(img, "png")
+
+
+def encode_image(img, fmt):
+    """Encode for saving. No metadata is ever written; the colour profile is kept. PNG uses a fast compression level (optimize=True took
+    ~10 s on a phone photo); JPEG is 4:4:4 q95 so text edges stay sharp."""
+    kw = {"icc_profile": img.info["icc_profile"]} if img.info.get("icc_profile") else {}
     buf = io.BytesIO()
-    img.save(buf, "PNG", optimize=True)
+    if fmt == "jpeg":
+        img.convert("RGB").save(buf, "JPEG", quality=95, subsampling=0, **kw)
+    else:
+        img.save(buf, "PNG", compress_level=3, **kw)
     return buf.getvalue()
+
+
+def preview_encode(img):
+    """-> (mime, bytes) for showing in the editor only (the saved file is always rendered from the original pixels)."""
+    if img.width * img.height > 1_500_000:
+        buf = io.BytesIO()
+        img.convert("RGB").save(buf, "JPEG", quality=88)
+        return "image/jpeg", buf.getvalue()
+    buf = io.BytesIO()
+    img.save(buf, "PNG", compress_level=1)
+    return "image/png", buf.getvalue()
 
 
 # ---- faces: YuNet through OpenCV. Offline, optional, pinned by SHA-256. Faces only (not bodies).
@@ -631,7 +657,8 @@ def wash_image(data):
     if st["low_conf"]:
         warn.append("%d low-confidence OCR words: some text may be unreadable to the washer." % st["low_conf"])
     warn.append("Handwriting, logos, bodies and non-text identifiers are NOT detected. Check the image and add shapes.")
-    return {"img": img, "shapes": shapes, "warn": warn, "info": info, "faces": have_faces}
+    return {"img": img, "shapes": shapes, "warn": warn, "info": info, "faces": have_faces,
+            "src_format": img.info.get("src_format")}
 
 
 # --------------------------------------------------------------------------- files (CLI)
@@ -653,6 +680,8 @@ def wash_bytes(data):
     res = wash_image(data)
     if res is None:
         raise UserError("Unsupported file type (text and images only).")
-    return "image", png_bytes(render(res["img"], res["shapes"])), {"withheld": False, "why": "",
-                                                                    "redactions": len(res["shapes"]),
-                                                                    "warn": res["warn"], "info": res["info"]}
+    fmt = "jpeg" if res.get("src_format") == "JPEG" else "png"
+    return "image", encode_image(render(res["img"], res["shapes"]), fmt), {"withheld": False, "why": "",
+                                                                          "redactions": len(res["shapes"]),
+                                                                          "warn": res["warn"], "info": res["info"],
+                                                                          "ext": "jpg" if fmt == "jpeg" else "png"}

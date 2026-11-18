@@ -13,6 +13,7 @@ case "${1:-build}" in
     QT_QPA_PLATFORM=offscreen LAUNDROMAT_ENGINE_DIR=/engine \
       "$APPIMG" --appimage-extract-and-run --selftest --shot /src/dist/selftest.png \
       --image /src/tests/fixtures/demo_screenshot.png --editor-image /src/tests/fixtures/demo_screenshot.png \
-      --editor-shot /src/dist/editor.png ${LAUNDROMAT_FACE_IMAGE:+--expect-faces 1} ;;
+      --editor-shot /src/dist/editor.png \
+      --strip-image /src/tests/fixtures/fake_photo_metadata.jpg --strip-shot /src/dist/strip.png ${LAUNDROMAT_FACE_IMAGE:+--expect-faces 1} ;;
   *) echo "unknown mode" >&2; exit 2 ;;
 esac
