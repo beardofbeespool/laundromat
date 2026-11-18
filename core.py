@@ -16,7 +16,7 @@ import sys
 import tempfile
 import threading
 
-from PIL import Image, ImageDraw, ImageFilter, ImageOps
+from PIL import Image, ImageChops, ImageDraw, ImageFilter, ImageOps
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ENGINE_DIR = os.path.expanduser(os.environ.get("LAUNDROMAT_ENGINE_DIR", "~/.claude/pii-guard"))
@@ -426,6 +426,41 @@ def parse_shapes(raw, size):
     return out
 
 
+def _poly_mask(local, w, h):
+    """Polygon mask using the NONZERO winding rule, the same rule the browser canvas uses for the editor preview, so a
+    self-intersecting shape is covered identically in the preview and the saved image. (Pillow's own polygon fill is even-odd
+    and leaves holes.) Boundary pixels are always included. Scanline over pixel centres."""
+    edge = Image.new("L", (w, h), 0)
+    ImageDraw.Draw(edge).polygon(local, outline=255)
+    if np is None:  # no numpy: fall back to Pillow's fill (even-odd) plus the boundary
+        fill = Image.new("L", (w, h), 0)
+        ImageDraw.Draw(fill).polygon(local, fill=255, outline=255)
+        return ImageChops.lighter(fill, edge)
+    P = np.asarray(local, dtype=float)
+    xa, ya = P[:, 0], P[:, 1]
+    xb, yb = np.roll(xa, -1), np.roll(ya, -1)
+    arr = np.zeros((h, w), np.uint8)
+    for row in range(h):
+        yc = row + 0.5
+        up = (ya <= yc) & (yb > yc)
+        dn = (yb <= yc) & (ya > yc)
+        sel = up | dn
+        if not sel.any():
+            continue
+        t = (yc - ya[sel]) / (yb[sel] - ya[sel])
+        xs = xa[sel] + t * (xb[sel] - xa[sel])
+        d = np.where(up[sel], 1, -1)
+        o = np.argsort(xs, kind="stable")
+        xs, wind = xs[o], np.cumsum(d[o])
+        for i in range(len(xs) - 1):
+            if wind[i] != 0:
+                a = max(0, math.ceil(xs[i] - 0.5))
+                b = min(w, math.floor(xs[i + 1] - 0.5) + 1)
+                if b > a:
+                    arr[row, a:b] = 255
+    return ImageChops.lighter(Image.fromarray(arr, "L"), edge)
+
+
 def render(img, shapes):
     """Flatten shapes onto a copy of img. Hard-edged masks; blur/pixelate strength has enforced minimums."""
     out = img.copy()
@@ -437,8 +472,7 @@ def render(img, shapes):
         w, h = x1 - x0, y1 - y0
         if w <= 0 or h <= 0:
             continue
-        mask = Image.new("L", (w, h), 0)
-        ImageDraw.Draw(mask).polygon([(x - x0, y - y0) for x, y in s["pts"]], fill=255, outline=255)
+        mask = _poly_mask([(x - x0, y - y0) for x, y in s["pts"]], w, h)
         if s["mode"] == "fill":
             region = Image.new("RGB", (w, h), s["color"])
         elif s["mode"] == "blur":
@@ -475,7 +509,8 @@ def wash_image(data):
     if have_faces:
         fs = detect_faces(img)
         for x, y, w, h, sc in fs:
-            shapes.append({"kind": "face", "pts": _ellipse_pts(x + w / 2, y + h * 0.47, w * 0.72, h * 0.78),
+            cx, cy, rx, ry = x + w / 2, y + h * 0.47, w * 0.72, h * 0.78
+            shapes.append({"kind": "face", "pts": _ellipse_pts(cx, cy, rx, ry), "ell": [cx, cy, rx, ry],
                            "mode": "pixelate", "color": "#000000", "strength": max(8, round(min(w, h) / 6))})
         info.append("%d face(s) found and pixelated by default (faces only; bodies, tattoos, backgrounds are not detected)." % len(fs))
     else:

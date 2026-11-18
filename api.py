@@ -9,7 +9,7 @@ import threading
 
 import core
 
-VERSION = "0.2.0"
+VERSION = "0.2.1"
 IMG = {}
 IMG_LOCK = threading.Lock()
 
@@ -70,8 +70,6 @@ def handle(route, p):
             img = IMG.get(p.get("id"))
         if img is None:
             raise core.UserError("Image expired. Wash it again.")
-        if finish and p.get("ack") is not True:
-            raise core.UserError("Review and approve the image first.")
         out = core.render(img, p.get("shapes", []))  # raises on any malformed shape: fails closed
         if finish:
             with IMG_LOCK:

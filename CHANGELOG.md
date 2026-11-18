@@ -2,6 +2,15 @@
 
 Versioning: semver. Every release = a commit, an annotated `vX.Y.Z` tag, and an AppImage (+ sha256) attached to the Gitea release.
 
+## 0.2.1
+- Fix: ellipses are now true ellipses (8 resize handles; corners scale evenly, edges stretch one side, Shift on a corner stretches freely)
+  instead of a 28-point polygon whose single corners could be pulled into spikes. Polygons and rectangles keep corner pulling.
+- Fix (safety): the saved image and the editor preview now agree. The server filled self-intersecting shapes by the even-odd rule and left
+  holes (e.g. a star's center) while the editor showed them covered; it now uses the same nonzero-winding rule, proven against a brute-force
+  winding test. The preview is also cumulative like the server (a blur over a black box stays black) and averages pixelate blocks properly.
+- Change: removed the mandatory "check final output" + approval step; Download is always available. "check final output" remains as an
+  optional preview of exactly what will be saved.
+
 ## 0.2.0
 - New: face detection (OpenCV YuNet, offline, 232 KB model bundled and pinned by SHA-256). Faces become editable shapes, pixelated by default.
   Faces only; bodies are not detected. `faces` indicator in the header; if unavailable the editor says so loudly.

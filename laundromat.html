@@ -235,10 +235,9 @@ input[type=color]{width:34px;height:24px;padding:0;border:1px solid var(--b0);ba
   </div>
   <div id="imgwarn" style="margin-top:6px"></div>
   <div class="drow">
-    <label><input type="checkbox" id="imgack" disabled> i checked the FINAL output; nothing identifying remains</label>
-    <button class="btn" id="imgdl" disabled>download png</button>
+    <button class="btn" id="imgdl">download png</button>
     <button class="btn" id="imgskip">skip</button>
-    <span class="note">tip: use "check final output" after your last edit to unlock the approval box</span>
+    <span class="note">ellipses: corners scale evenly, edges stretch one side, Shift on a corner stretches freely. "check final output" is an optional preview of exactly what gets saved.</span>
   </div>
 </dialog>
 
@@ -425,7 +424,7 @@ const HANDLE=8;
 const readB64=f=>new Promise(res=>{const r=new FileReader();r.onload=()=>res(String(r.result).split(",")[1]);r.readAsDataURL(f)});
 function cleanShape(s){return{pts:s.pts,mode:s.mode,color:s.color,strength:s.strength}}
 function snap(){undoS.push(JSON.stringify(shapes));if(undoS.length>100)undoS.shift();redoS=[]}
-function markDirty(){finalViewed=false;showFinal=false;$("imgack").checked=false;$("imgack").disabled=true;$("imgdl").disabled=true;$("banner").textContent="";$("checkfinal").textContent="check final output"}
+function markDirty(){showFinal=false;$("banner").textContent="";$("checkfinal").textContent="check final output"}
 function scalePx(){const r=$("cv").getBoundingClientRect();return r.width?$("cv").width/r.width:1}
 function pt(e){const r=$("cv").getBoundingClientRect();return[(e.clientX-r.left)*$("cv").width/r.width,(e.clientY-r.top)*$("cv").height/r.height]}
 function clampP(p){return[Math.min(Math.max(p[0],0),curImg.w),Math.min(Math.max(p[1],0),curImg.h)]}
@@ -433,21 +432,45 @@ function bbox(pts){let x0=1e9,y0=1e9,x1=-1e9,y1=-1e9;pts.forEach(p=>{x0=Math.min
 function pathOf(c,pts){c.beginPath();pts.forEach((p,i)=>i?c.lineTo(p[0],p[1]):c.moveTo(p[0],p[1]));c.closePath()}
 function inPoly(p,pts){let c=false;for(let i=0,j=pts.length-1;i<pts.length;j=i++){const a=pts[i],b=pts[j];if(((a[1]>p[1])!==(b[1]>p[1]))&&(p[0]<(b[0]-a[0])*(p[1]-a[1])/(b[1]-a[1])+a[0]))c=!c}return c}
 function dseg(p,a,b){const dx=b[0]-a[0],dy=b[1]-a[1],l=dx*dx+dy*dy||1;let t=((p[0]-a[0])*dx+(p[1]-a[1])*dy)/l;t=Math.max(0,Math.min(1,t));return[Math.hypot(p[0]-(a[0]+t*dx),p[1]-(a[1]+t*dy)),t]}
+function ellPts(e,n){n=n||48;return Array.from({length:n},(_,i)=>[e.cx+e.rx*Math.cos(2*Math.PI*i/n),e.cy+e.ry*Math.sin(2*Math.PI*i/n)])}
+function syncPts(s){if(s.e)s.pts=ellPts(s.e)}
+const HN=["nw","n","ne","e","se","s","sw","w"],HCUR={nw:"nwse-resize",se:"nwse-resize",ne:"nesw-resize",sw:"nesw-resize",n:"ns-resize",s:"ns-resize",e:"ew-resize",w:"ew-resize"};
+function ellBox(e){return[e.cx-e.rx,e.cy-e.ry,e.cx+e.rx,e.cy+e.ry]}
+function boxHandles(e){const[L,T,R,B]=ellBox(e);return[[L,T],[e.cx,T],[R,T],[R,e.cy],[R,B],[e.cx,B],[L,B],[L,e.cy]]}
+function handlesOf(s){return s.e?boxHandles(s.e):s.pts}
+function drawHandles(c,px){
+  if(sel<0||!shapes[sel])return;const s=shapes[sel],hs=HANDLE*px;
+  if(s.e){const b=ellBox(s.e);c.strokeStyle="#ffd400";c.lineWidth=px;c.setLineDash([4*px,3*px]);c.strokeRect(b[0],b[1],b[2]-b[0],b[3]-b[1]);c.setLineDash([])}
+  handlesOf(s).forEach(p=>{c.fillStyle="#ffd400";c.fillRect(p[0]-hs/2,p[1]-hs/2,hs,hs);c.strokeStyle="#000";c.lineWidth=px;c.strokeRect(p[0]-hs/2,p[1]-hs/2,hs,hs)})}
+function resizeEllipse(e0,h,p,shift){
+  let L=e0.cx-e0.rx,R=e0.cx+e0.rx,T=e0.cy-e0.ry,B=e0.cy+e0.ry;const MIN=6,nm=HN[h];
+  if(nm.length===2&&!shift){ /* corners scale evenly (keep proportions); hold Shift to stretch freely */
+    const ax=nm.includes("w")?R:L,ay=nm.includes("n")?B:T,ow=R-L,oh=B-T;
+    const k=Math.max(MIN/ow,MIN/oh,(Math.abs(p[0]-ax)/ow+Math.abs(p[1]-ay)/oh)/2),nw=ow*k,nh=oh*k;
+    if(nm.includes("w"))L=ax-nw;else R=ax+nw;
+    if(nm.includes("n"))T=ay-nh;else B=ay+nh}
+  else{if(nm.includes("w"))L=Math.min(p[0],R-MIN);if(nm.includes("e"))R=Math.max(p[0],L+MIN);if(nm.includes("n"))T=Math.min(p[1],B-MIN);if(nm.includes("s"))B=Math.max(p[1],T+MIN)}
+  L=Math.max(0,L);T=Math.max(0,T);R=Math.min(curImg.w,R);B=Math.min(curImg.h,B);
+  return{cx:(L+R)/2,cy:(T+B)/2,rx:Math.max(MIN/2,(R-L)/2),ry:Math.max(MIN/2,(B-T)/2)}}
 function ellipsePts(x0,y0,x1,y1,n){n=n||28;const cx=(x0+x1)/2,cy=(y0+y1)/2,rx=Math.abs(x1-x0)/2,ry=Math.abs(y1-y0)/2;return Array.from({length:n},(_,i)=>[cx+rx*Math.cos(2*Math.PI*i/n),cy+ry*Math.sin(2*Math.PI*i/n)])}
 
-/* live preview of one shape. Same minimum-strength rules as the server so what you see is close to what is saved. */
+/* live preview. CUMULATIVE like the server: each shape is applied on top of the result so far (a blur over a black box stays black),
+   fill uses the same nonzero rule as the server, and blur/pixelate use the same minimum strengths. */
+function snapRegion(c,x,y,w,h){const t=document.createElement("canvas");t.width=Math.max(1,w);t.height=Math.max(1,h);t.getContext("2d").drawImage(c.canvas,x,y,w,h,0,0,w,h);return t}
+function boxDown(src,sw,sh){ /* repeated halving approximates a box average (what the server does) */
+  let cur=src;while(cur.width/2>=sw&&cur.height/2>=sh){const t=document.createElement("canvas");t.width=Math.max(1,Math.floor(cur.width/2));t.height=Math.max(1,Math.floor(cur.height/2));const g=t.getContext("2d");g.imageSmoothingQuality="high";g.drawImage(cur,0,0,t.width,t.height);cur=t}
+  const f=document.createElement("canvas");f.width=sw;f.height=sh;const g=f.getContext("2d");g.imageSmoothingQuality="high";g.drawImage(cur,0,0,sw,sh);return f}
 function previewShape(c,s){
   const b=bbox(s.pts),X=Math.max(0,Math.floor(b[0])),Y=Math.max(0,Math.floor(b[1])),W=Math.min(curImg.w,Math.ceil(b[2]))-X,H=Math.min(curImg.h,Math.ceil(b[3]))-Y;
   if(W<=0||H<=0)return;
-  c.save();pathOf(c,s.pts);c.clip();
+  c.save();pathOf(c,s.pts);c.clip(); /* default fill rule is nonzero */
   if(s.mode==="fill"){c.fillStyle=s.color;c.fillRect(X,Y,W,H)}
   else if(s.mode==="blur"){
     const r=Math.max(s.strength,curImg.minBlur*Math.max(W,H)),pad=Math.ceil(r*3),sx=Math.max(0,X-pad),sy=Math.max(0,Y-pad),ex=Math.min(curImg.w,X+W+pad),ey=Math.min(curImg.h,Y+H+pad);
-    c.filter="blur("+r+"px)";c.drawImage(imgEl,sx,sy,ex-sx,ey-sy,sx,sy,ex-sx,ey-sy);c.filter="none"}
+    const t=snapRegion(c,sx,sy,ex-sx,ey-sy);c.filter="blur("+r+"px)";c.drawImage(t,sx,sy);c.filter="none"}
   else{
     const blk=Math.max(s.strength,Math.round(Math.min(W,H)/curImg.minPix),2),sw=Math.max(1,Math.ceil(W/blk)),sh=Math.max(1,Math.ceil(H/blk));
-    const t=document.createElement("canvas");t.width=sw;t.height=sh;t.getContext("2d").drawImage(imgEl,X,Y,W,H,0,0,sw,sh);
-    c.imageSmoothingEnabled=false;c.drawImage(t,0,0,sw,sh,X,Y,W,H)}
+    const tiny=boxDown(snapRegion(c,X,Y,W,H),sw,sh);c.imageSmoothingEnabled=false;c.drawImage(tiny,0,0,sw,sh,X,Y,W,H)}
   c.restore();
 }
 function drawEd(){
@@ -457,7 +480,7 @@ function drawEd(){
   const px=scalePx();
   shapes.forEach((s,i)=>{pathOf(c,s.pts);c.lineWidth=(i===sel?2:1)*px;c.strokeStyle=i===sel?"#ffd400":"rgba(255,255,255,.8)";c.setLineDash(i===sel?[]:[6*px,4*px]);c.stroke()});
   c.setLineDash([]);
-  if(sel>=0&&shapes[sel])shapes[sel].pts.forEach(p=>{const h=HANDLE*px;c.fillStyle="#ffd400";c.fillRect(p[0]-h/2,p[1]-h/2,h,h);c.strokeStyle="#000";c.lineWidth=px;c.strokeRect(p[0]-h/2,p[1]-h/2,h,h)});
+  drawHandles(c,px);
   c.strokeStyle="#ff4d4d";c.lineWidth=2*px;c.setLineDash([5*px,4*px]);
   if(drawing){const a=drawing.start,b=drawing.cur;if(tool==="rect"){c.strokeRect(a[0],a[1],b[0]-a[0],b[1]-a[1])}else{pathOf(c,ellipsePts(a[0],a[1],b[0],b[1]));c.stroke()}}
   if(polyPts&&polyPts.length){c.beginPath();polyPts.forEach((p,i)=>i?c.lineTo(p[0],p[1]):c.moveTo(p[0],p[1]));if(hover)c.lineTo(hover[0],hover[1]);c.stroke();polyPts.forEach(p=>{c.fillStyle="#ff4d4d";c.fillRect(p[0]-3*px,p[1]-3*px,6*px,6*px)})}
@@ -490,35 +513,40 @@ $("shundo").onclick=()=>{if(!undoS.length)return;redoS.push(JSON.stringify(shape
 $("shredo").onclick=()=>{if(!redoS.length)return;undoS.push(JSON.stringify(shapes));shapes=JSON.parse(redoS.pop());sel=-1;markDirty();renderList();drawEd()};
 
 function addShape(pts){snap();shapes.push({id:nextId++,kind:"manual",pts:pts.map(clampP),mode:curMode(),color:$("shcolor").value,strength:+$("shstr").value});sel=shapes.length-1;markDirty();setTool("select");renderList();syncControls();drawEd()}
+function addEllipse(x0,y0,x1,y1){snap();const s={id:nextId++,kind:"manual",e:{cx:(x0+x1)/2,cy:(y0+y1)/2,rx:Math.abs(x1-x0)/2,ry:Math.abs(y1-y0)/2},pts:[],mode:curMode(),color:$("shcolor").value,strength:+$("shstr").value};syncPts(s);shapes.push(s);sel=shapes.length-1;markDirty();setTool("select");renderList();syncControls();drawEd()}
 function closePoly(){if(polyPts&&polyPts.length>=3)addShape(polyPts);else{polyPts=null;drawEd()}}
-function hitHandle(p){if(sel<0||!shapes[sel])return -1;const r=HANDLE*scalePx();return shapes[sel].pts.findIndex(q=>Math.hypot(q[0]-p[0],q[1]-p[1])<=r)}
+function hitHandle(p){if(sel<0||!shapes[sel])return -1;const r=HANDLE*scalePx();return handlesOf(shapes[sel]).findIndex(q=>Math.hypot(q[0]-p[0],q[1]-p[1])<=r)}
 function hitShape(p){for(let i=shapes.length-1;i>=0;i--)if(inPoly(p,shapes[i].pts))return i;return -1}
 (function(){const cv=$("cv");
   cv.onpointerdown=e=>{if(showFinal)return;e.preventDefault();cv.setPointerCapture(e.pointerId);const p=clampP(pt(e));
     if(tool==="pipette"){const t=document.createElement("canvas");t.width=t.height=1;const tc=t.getContext("2d");tc.drawImage(imgEl,Math.floor(p[0]),Math.floor(p[1]),1,1,0,0,1,1);const d=tc.getImageData(0,0,1,1).data;
       $("shcolor").value="#"+[d[0],d[1],d[2]].map(v=>v.toString(16).padStart(2,"0")).join("");$("shcolor").oninput();setTool("select");return}
-    if(tool==="select"){const h=hitHandle(p);
-      if(h>=0){drag={t:"v",i:h,snapped:false}}
+    if(tool==="select"){const hd=hitHandle(p);
+      if(hd>=0){const s=shapes[sel];drag=s.e?{t:"e",h:hd,e0:Object.assign({},s.e),snapped:false}:{t:"v",i:hd,snapped:false}}
       else{const i=hitShape(p);if(i>=0){sel=i;drag={t:"m",last:p,snapped:false};syncControls();renderList()}else{sel=-1;renderList()}}}
     else if(tool==="rect"||tool==="ellipse"){drawing={start:p,cur:p}}
     else if(tool==="poly"){if(!polyPts)polyPts=[];if(polyPts.length>=3&&Math.hypot(p[0]-polyPts[0][0],p[1]-polyPts[0][1])<=12*scalePx()){closePoly();return}polyPts.push(p)}
     drawEd()};
   cv.onpointermove=e=>{const p=clampP(pt(e));
     if(drag){const s=shapes[sel];if(!s)return;if(!drag.snapped){snap();drag.snapped=true}
-      if(drag.t==="v"){s.pts[drag.i]=p}else{const dx=p[0]-drag.last[0],dy=p[1]-drag.last[1],b=bbox(s.pts);
-        const ddx=Math.min(Math.max(dx,-b[0]),curImg.w-b[2]),ddy=Math.min(Math.max(dy,-b[1]),curImg.h-b[3]);s.pts=s.pts.map(q=>[q[0]+ddx,q[1]+ddy]);drag.last=p}
+      if(drag.t==="v"){s.pts[drag.i]=p}
+      else if(drag.t==="e"){s.e=resizeEllipse(drag.e0,drag.h,p,e.shiftKey);syncPts(s)}
+      else{const dx=p[0]-drag.last[0],dy=p[1]-drag.last[1],b=bbox(s.pts);
+        const ddx=Math.min(Math.max(dx,-b[0]),curImg.w-b[2]),ddy=Math.min(Math.max(dy,-b[1]),curImg.h-b[3]);
+        s.pts=s.pts.map(q=>[q[0]+ddx,q[1]+ddy]);if(s.e){s.e.cx+=ddx;s.e.cy+=ddy}drag.last=p}
       drawEd()}
     else if(drawing){drawing.cur=p;drawEd()}
     else if(polyPts){hover=p;drawEd()}
-    else if(tool==="select"){cv.style.cursor=hitHandle(p)>=0?"pointer":(hitShape(p)>=0?"move":"default")}};
+    else if(tool==="select"){const hd=hitHandle(p);cv.style.cursor=hd>=0?(shapes[sel].e?HCUR[HN[hd]]:"pointer"):(hitShape(p)>=0?"move":"default")}};
   cv.onpointerup=e=>{
     if(drag){if(drag.snapped){markDirty();renderList()}drag=null}
     if(drawing){const a=drawing.start,b=drawing.cur;drawing=null;
-      if(Math.abs(b[0]-a[0])>4&&Math.abs(b[1]-a[1])>4){addShape(tool==="rect"?[[a[0],a[1]],[b[0],a[1]],[b[0],b[1]],[a[0],b[1]]]:ellipsePts(a[0],a[1],b[0],b[1]))}else drawEd()}};
+      if(Math.abs(b[0]-a[0])>4&&Math.abs(b[1]-a[1])>4){if(tool==="rect")addShape([[a[0],a[1]],[b[0],a[1]],[b[0],b[1]],[a[0],b[1]]]);else addEllipse(a[0],a[1],b[0],b[1])}else drawEd()}};
   cv.ondblclick=e=>{if(showFinal)return;const p=clampP(pt(e));
     if(tool==="poly"&&polyPts){while(polyPts.length>1&&Math.hypot(...polyPts[polyPts.length-1].map((v,k)=>v-polyPts[polyPts.length-2][k]))<4)polyPts.pop();closePoly();return}
-    if(tool!=="select"||sel<0||!shapes[sel])return;const s=shapes[sel],r=HANDLE*scalePx(),h=hitHandle(p);
-    if(h>=0){if(s.pts.length>3){snap();s.pts.splice(h,1);markDirty();drawEd()}return}
+    if(tool!=="select"||sel<0||!shapes[sel]||shapes[sel].e)return; /* ellipses have no corners to add or remove */
+    const s=shapes[sel],r=HANDLE*scalePx(),hd=hitHandle(p);
+    if(hd>=0){if(s.pts.length>3){snap();s.pts.splice(hd,1);markDirty();drawEd()}return}
     for(let i=0;i<s.pts.length;i++){const a=s.pts[i],b=s.pts[(i+1)%s.pts.length],[d]=dseg(p,a,b);if(d<=r){snap();s.pts.splice(i+1,0,p);markDirty();drawEd();return}}};
 })();
 $("imgdlg").addEventListener("keydown",e=>{
@@ -535,11 +563,10 @@ $("imgdlg").addEventListener("keydown",e=>{
 $("checkfinal").onclick=async()=>{
   if(showFinal){showFinal=false;$("banner").textContent="";$("checkfinal").textContent="check final output";drawEd();return}
   try{const r=await api("/api/image/render",{id:curImg.id,shapes:shapes.map(cleanShape)});
-    const im=new Image();im.onload=()=>{finalImg=im;showFinal=true;finalViewed=true;$("imgack").disabled=false;$("banner").textContent="FINAL OUTPUT (rendered by the server: exactly what will be saved). Click again to keep editing.";$("checkfinal").textContent="back to editing";drawEd()};im.src="data:image/png;base64,"+r.b64}
+    const im=new Image();im.onload=()=>{finalImg=im;showFinal=true;$("banner").textContent="FINAL OUTPUT (rendered by the server: exactly what will be saved). Click again to keep editing.";$("checkfinal").textContent="back to editing";drawEd()};im.src="data:image/png;base64,"+r.b64}
   catch(e){log(e.message,"e")}};
-$("imgack").onchange=()=>{$("imgdl").disabled=!($("imgack").checked&&finalViewed)};
 $("imgdl").onclick=async()=>{
-  try{const r=await api("/api/image/finish",{id:curImg.id,shapes:shapes.map(cleanShape),ack:$("imgack").checked});
+  try{const r=await api("/api/image/finish",{id:curImg.id,shapes:shapes.map(cleanShape)});
     const bin=atob(r.b64),u=new Uint8Array(bin.length);for(let i=0;i<bin.length;i++)u[i]=bin.charCodeAt(i);
     const base=curImg.name.replace(/\.[^.]*$/,"");download(base+".clean.png",new Blob([u],{type:"image/png"}));
     log("downloaded "+base+".clean.png ("+shapes.length+" shapes)","g");$("imgdlg").close();curImg=null;nextImage()}
@@ -553,7 +580,7 @@ async function nextImage(){
   const done=busy("spin cycle: metadata strip + OCR + face detection on "+f.name+" ...");
   try{const r=await api("/api/image/prepare",{data:b64});done();
     curImg={id:r.id,name:f.name,w:r.w,h:r.h,minBlur:r.min_blur_ratio,minPix:r.min_pix_div,faces:r.faces};
-    shapes=r.shapes.map(s=>Object.assign({id:nextId++},s));sel=-1;undoS=[];redoS=[];finalImg=null;
+    shapes=r.shapes.map(s=>{const o=Object.assign({id:nextId++},s);if(s.ell){o.e={cx:s.ell[0],cy:s.ell[1],rx:s.ell[2],ry:s.ell[3]};syncPts(o)}return o});sel=-1;undoS=[];redoS=[];finalImg=null;
     const nt=shapes.filter(s=>s.kind==="text").length,nf=shapes.filter(s=>s.kind==="face").length;
     log("image "+f.name+": "+nt+" text region(s), "+nf+" face(s)"+(r.faces?"":" (face detection unavailable)"),r.faces?"g":"w");
     $("imgname").textContent=f.name;

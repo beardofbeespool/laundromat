@@ -29,7 +29,7 @@ Refuses to bind a non-loopback address without a password (HTTP basic auth, any 
 Images open in a shape editor: text found by OCR and faces found by an offline model (OpenCV YuNet, `models/`, pinned by SHA-256) become
 editable shapes. Tools: select/move/pull corners (double-click an edge to add a corner, a corner to remove it), rectangle, ellipse,
 polygon, pipette. Each shape is solid (color picker), blur or pixelate; blur/pixelate have enforced minimum strengths. The server renders
-the final image and "check final output" must be viewed before the approval box unlocks. Faces only: bodies, tattoos and backgrounds are not
+the final image and "check final output" is an optional preview of exactly what will be saved (download needs no approval step). Faces only: bodies, tattoos and backgrounds are not
 detected. Browser mode needs `python-opencv` on the host for faces (the AppImage bundles its own); the `faces` indicator shows the state.
 
 ## AppImage (native window, no server)

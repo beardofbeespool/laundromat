@@ -68,6 +68,43 @@ finally:
     (os.environ.__setitem__("TESSDATA_PREFIX", old) if old else os.environ.pop("TESSDATA_PREFIX", None))
 (ok if core._ocr_canary() else bad)("OCR canary passes")
 
+# polygon fill rule: nonzero winding (same as the editor's canvas), proven against a brute-force winding number
+import math as _m, random
+from PIL import Image as _I
+def _winding(p, poly):
+    wn = 0
+    for i in range(len(poly)):
+        (x0, y0), (x1, y1) = poly[i], poly[(i + 1) % len(poly)]
+        if y0 <= p[1] < y1 or y1 <= p[1] < y0:
+            xi = x0 + (p[1] - y0) * (x1 - x0) / (y1 - y0)
+            if xi > p[0]: wn += 1 if y1 > y0 else -1
+    return wn
+star = [[100 + 80 * _m.cos(_m.radians(-90 + 144 * i)), 100 + 80 * _m.sin(_m.radians(-90 + 144 * i))] for i in range(5)]
+white = _I.new("RGB", (200, 200), (255, 255, 255))
+so = core.render(white, [{"pts": star, "mode": "fill", "color": "#000000", "strength": 5}])
+(ok if so.getpixel((100, 100)) == (0, 0, 0) else bad)("self-intersecting star is filled solid, including its center (matches the editor preview)")
+random.seed(11); mism = 0; checked = 0
+for trial in range(12):
+    poly = [[random.uniform(5, 195), random.uniform(5, 195)] for _ in range(random.choice([3, 5, 7, 9, 12]))]
+    mk = core._poly_mask([tuple(p) for p in poly], 200, 200).load()
+    for _ in range(400):
+        p = (random.randrange(200) + 0.5, random.randrange(200) + 0.5)
+        if _winding(p, [tuple(q) for q in poly]) != 0:   # winding says inside -> mask must cover it
+            checked += 1; mism += (mk[int(p[0]), int(p[1])] != 255)
+(ok if mism == 0 and checked > 200 else bad)("nonzero mask covers every point a brute-force winding test says is inside (%d points, %d misses)" % (checked, mism))
+rc = core.render(white, [{"pts": [[10, 10], [60, 10], [60, 40], [10, 40]], "mode": "fill", "color": "#000000", "strength": 5}])
+(ok if rc.getpixel((10, 10)) == (0, 0, 0) and rc.getpixel((59, 39)) == (0, 0, 0) and rc.getpixel((61, 41)) == (255, 255, 255) else bad)("rectangles still cover their corners and nothing beyond")
+
+# API: download needs no approval flag any more, but malformed shapes still fail closed
+import api as _api2, base64 as _b64
+prep = _api2.handle("/api/image/prepare", {"data": _b64.b64encode(shot).decode()})
+okfin = _api2.handle("/api/image/finish", {"id": prep["id"], "shapes": [s for s in prep["shapes"]][:2]})
+(ok if okfin.get("b64") else bad)("finish works without an ack flag")
+prep2 = _api2.handle("/api/image/prepare", {"data": _b64.b64encode(shot).decode()})
+try: _api2.handle("/api/image/finish", {"id": prep2["id"], "shapes": [{"pts": [[0, 0]], "mode": "fill"}]}); bad("malformed shape accepted by finish")
+except core.UserError: ok("finish still rejects malformed shapes")
+(ok if all("ell" in s for s in prep["shapes"] if s["kind"] == "face") else bad)("face shapes carry their true ellipse (ell)")
+
 # regression: numpy numbers (OpenCV face boxes) once broke JSON encoding and hung the native window
 import numpy as _np, json as _json
 import api as _api
