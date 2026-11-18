@@ -2,8 +2,9 @@
 # Build the Laundromat AppImage inside Docker (nothing is downloaded or executed on the host).
 #   docker/build.sh [--rebuild-image] [--no-test] [--test-only]
 # Output: dist/Laundromat-x86_64.AppImage (+ dist/selftest.png).
-# Two containers: BUILD (network, mounts only the project) then TEST (--network none; the pii-guard engine and
-# pii-sanitizer CODE mounted read-only). Your hashed blacklist (~/.config/pii-guard) is never mounted.
+# Two containers: BUILD (network, mounts only the project) then TEST (--network none; the pii-guard engine folder, which now
+# includes the former standalone sanitizer as base_sanitize.py, mounted read-only). Your hashed blacklist
+# (~/.config/pii-guard) is never mounted.
 set -euo pipefail
 D="$(dirname "$(readlink -f "$0")")"; R="$(dirname "$D")"; IMG=laundromat-builder
 REBUILD=0; SKIP=0; TESTONLY=0
@@ -17,8 +18,8 @@ if [ "$TESTONLY" = 0 ]; then
   "${RUN[@]}" -v "$R":/src "$IMG" build
 fi
 if [ "$SKIP" = 0 ]; then
-  ENGINE="$HOME/.claude/pii-guard"; SAN="$HOME/.claude/pii-sanitizer"
-  [ -d "$ENGINE" ] && [ -d "$SAN" ] || { echo "pii-guard/pii-sanitizer not found under ~/.claude (needed for the self-test; --no-test skips it)" >&2; exit 1; }
+  ENGINE="$HOME/.claude/pii-guard"
+  [ -d "$ENGINE" ] || { echo "pii-guard not found under ~/.claude (needed for the self-test; --no-test skips it)" >&2; exit 1; }
   # user-owned tmpfs home (Docker would otherwise create the mount points as root)
-  "${RUN[@]}" --network none --tmpfs "/tmp/home:rw,mode=0755,uid=$(id -u),gid=$(id -g)" -v "$R":/src -v "$ENGINE":/engine:ro -v "$SAN":/tmp/home/.claude/pii-sanitizer:ro "$IMG" test
+  "${RUN[@]}" --network none --tmpfs "/tmp/home:rw,mode=0755,uid=$(id -u),gid=$(id -g)" -v "$R":/src -v "$ENGINE":/engine:ro "$IMG" test
 fi
