@@ -10,7 +10,7 @@ import threading
 import core
 import strip
 
-VERSION = "0.3.2"
+VERSION = "0.3.3"
 IMG = {}
 IMG_LOCK = threading.Lock()
 

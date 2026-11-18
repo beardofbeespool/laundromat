@@ -2,6 +2,18 @@
 
 Versioning: semver. Every release = a commit, an annotated `vX.Y.Z` tag, and an AppImage (+ sha256) attached to the Gitea release.
 
+## 0.3.3
+- Fix: stripping several photos in the app opened a "Save cleaned file" window for EVERY photo. All the saves arrived while the first dialog was open (its nested
+  event loop delivered them) and each opened its own dialog. Downloads are now strictly serialized, and batches no longer use save dialogs at all.
+- New: batch results go into a FOLDER. In the app the default is "<name>-cleaned" next to your originals (a dropped folder `Photos` -> `Photos-cleaned`,
+  `export.zip` -> `export-cleaned`, loose files from `trip/` -> `trip-cleaned`), created for you; the files are written straight into it with folder
+  structure kept and an existing file never overwritten (" (1)"). The dialog shows the folder with a "change..." button (Qt folder picker with a
+  new-folder button), and the finished screen has "open folder". The folder option is the default; "one ZIP" is still there. The app now remembers the REAL
+  paths of what you drop or pick (the page cannot see them) by watching drop events without consuming them and by wrapping the file picker.
+- Safety: writes are confined to the chosen folder (no ../, no absolute names, no symlink escapes); tested in tests/test_outdir.py.
+- Tests: the native container stage now checks the default "-cleaned" folder, the change button, that files land on disk verified clean, and that no save
+  dialog was used for a folder batch.
+
 ## 0.3.2
 - New: **ZIP archives** (e.g. a photo-library export). Drop a .zip on the window: it is opened in place, the photos inside are stripped (folder structure
   kept) and written to `<name>.clean.zip`; your original is never touched. Stored and deflated entries, UTF-8 names. Everything that is not a photo

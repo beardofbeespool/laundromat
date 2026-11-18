@@ -33,19 +33,123 @@ if os.environ.get("APPIMAGE") or os.environ.get("LAUNDROMAT_NO_SANDBOX"):
 
 import api  # noqa: E402
 import core  # noqa: E402
+import outdir  # noqa: E402
 core.TRACE_HOOK = trace
 trace('python modules imported (core, api)')
-from PyQt6.QtCore import (QFile, QIODevice, QObject, QStandardPaths, Qt, QTimer, QUrl,  # noqa: E402
+from PyQt6.QtCore import (QEvent, QFile, QIODevice, QObject, QStandardPaths, Qt, QTimer, QUrl,  # noqa: E402
                           pyqtSignal, pyqtSlot, QCoreApplication)
-from PyQt6.QtGui import QColor  # noqa: E402
+from PyQt6.QtGui import QColor, QDesktopServices  # noqa: E402
 from PyQt6.QtWebChannel import QWebChannel  # noqa: E402
 from PyQt6.QtWebEngineCore import (QWebEnginePage, QWebEngineProfile, QWebEngineScript,  # noqa: E402
                                    QWebEngineSettings, QWebEngineUrlRequestInterceptor)
 from PyQt6.QtWebEngineWidgets import QWebEngineView  # noqa: E402
-from PyQt6.QtWidgets import QApplication, QFileDialog, QMessageBox  # noqa: E402
+from PyQt6.QtWidgets import QApplication, QFileDialog, QMessageBox, QWidget  # noqa: E402
 
 BASE_URL = "https://laundromat.invalid/"  # valid origin for localStorage/clipboard; never actually fetched
 ALLOWED_SCHEMES = {"data", "blob", "about", "qrc"}
+
+
+SOURCE_PATHS = []          # real paths of what the user last dropped/picked (the page itself cannot see them)
+OUT = {"dir": None}        # the folder batch results are written to
+_VIEW = [None]
+GUI = None
+
+
+class GuiCall(QObject):
+    """Run a function on the GUI thread from a worker thread and wait for its result (dialogs must live on the GUI thread)."""
+    call = pyqtSignal(object, object)
+
+    def __init__(self):
+        super().__init__()
+        self.call.connect(self._run)
+
+    @pyqtSlot(object, object)
+    def _run(self, fn, box):
+        try:
+            box["r"] = fn()
+        except Exception as e:  # noqa: BLE001
+            box["e"] = e
+        finally:
+            box["ev"].set()
+
+
+def run_on_gui(fn, timeout=3600):
+    box = {"ev": threading.Event()}
+    GUI.call.emit(fn, box)
+    box["ev"].wait(timeout)
+    if "e" in box:
+        raise box["e"]
+    return box.get("r")
+
+
+def _record_sources(paths):
+    ps = [p for p in paths if p]
+    if ps:
+        SOURCE_PATHS[:] = ps
+
+
+def choose_folder_dialog(start):
+    if SELFTEST:
+        return os.path.join(os.environ.get("HOME", "/tmp"), "selftest-picked")
+    dlg = QFileDialog(_VIEW[0], "Choose where to save the cleaned files (the new-folder button makes one)")
+    dlg.setFileMode(QFileDialog.FileMode.Directory)
+    dlg.setOption(QFileDialog.Option.ShowDirsOnly, True)
+    dlg.setOption(QFileDialog.Option.DontUseNativeDialog, True)   # Qt's own dialog: always above the app window, has "Create New Folder"
+    dlg.setWindowFlag(Qt.WindowType.WindowStaysOnTopHint, True)
+    d = start or os.path.expanduser("~")
+    while d and not os.path.isdir(d):
+        d = os.path.dirname(d)
+    dlg.setDirectory(d or os.path.expanduser("~"))
+    dlg.resize(780, 500)
+    dlg.show()
+    dlg.raise_()
+    dlg.activateWindow()
+    if not dlg.exec():
+        return None
+    return dlg.selectedFiles()[0]
+
+
+def native_route(route, p):
+    if route == "/native/sources":
+        return {"paths": list(SOURCE_PATHS)}
+    if route == "/native/output_default":
+        OUT["dir"] = outdir.default_output_dir(SOURCE_PATHS)
+        return {"dir": OUT["dir"], "known": bool(SOURCE_PATHS)}
+    if route == "/native/choose_folder":
+        d = run_on_gui(lambda: choose_folder_dialog(OUT["dir"]))
+        if d:
+            OUT["dir"] = d
+        return {"dir": OUT["dir"], "chosen": bool(d)}
+    if route == "/native/save_file":
+        try:
+            return {"path": outdir.write_file(OUT["dir"], p.get("name", "file"), p.get("b64", ""))}
+        except (ValueError, OSError) as e:
+            raise core.UserError("Could not save: %s" % e)
+    if route == "/native/open_folder":
+        if not SELFTEST and OUT["dir"]:
+            run_on_gui(lambda: QDesktopServices.openUrl(QUrl.fromLocalFile(OUT["dir"])))
+        return {"ok": True}
+    if SELFTEST and route == "/native/_test_sources":
+        SOURCE_PATHS[:] = p.get("paths", [])
+        return {"ok": True}
+    raise core.UserError("Unknown native route.")
+
+
+class DropSpy(QObject):
+    """Notes the real paths of dropped files WITHOUT consuming the event: the page still receives its normal drop."""
+
+    def eventFilter(self, obj, ev):
+        t = ev.type()
+        if t == QEvent.Type.ChildAdded:
+            c = ev.child()
+            if c is not None and c.isWidgetType():
+                c.installEventFilter(self)
+        elif t == QEvent.Type.Drop:
+            try:
+                _record_sources([u.toLocalFile() for u in ev.mimeData().urls() if u.isLocalFile()])
+            except Exception:  # noqa: BLE001
+                pass
+        return False
 
 
 _FIRST_CALL = []
@@ -76,6 +180,8 @@ class Bridge(QObject):
                 BATCH["on"] = bool(json.loads(payload or "{}").get("on"))
                 BATCH["dir"] = None
                 out = {"ok": True}
+            elif route.startswith("/native/"):
+                out = native_route(route, json.loads(payload or "{}"))
             elif route == "/api/status":
                 if not _FIRST_CALL:
                     _FIRST_CALL.append(1)
@@ -111,6 +217,11 @@ class Page(QWebEnginePage):
 
     def acceptNavigationRequest(self, url, nav_type, is_main_frame):
         return nav_type != QWebEnginePage.NavigationType.NavigationTypeLinkClicked  # no link-outs; network is blocked anyway
+
+    def chooseFiles(self, mode, old, accepted):
+        res = super().chooseFiles(mode, old, accepted)   # keep the normal picker; just remember the real paths it returned
+        _record_sources(list(res))
+        return res
 
     def createWindow(self, _type):
         return None
@@ -155,7 +266,9 @@ def main():
         pass
     QCoreApplication.setAttribute(Qt.ApplicationAttribute.AA_ShareOpenGLContexts)
     app = QApplication(sys.argv)
+    global GUI
     app.setApplicationName("Laundromat")
+    GUI = GuiCall()
     app.setDesktopFileName("laundromat")
     trace("QApplication created")
     try:
@@ -183,6 +296,12 @@ def main():
     view = QWebEngineView()
     page = Page(profile, view, view)
     view.setPage(page)
+    _VIEW[0] = view
+    spy = DropSpy(view)
+    view.installEventFilter(spy)
+    for _c in view.findChildren(QWidget):
+        _c.installEventFilter(spy)
+    page.loadFinished.connect(lambda ok: view.focusProxy() and view.focusProxy().installEventFilter(spy))
     page.settings().setAttribute(QWebEngineSettings.WebAttribute.JavascriptCanAccessClipboard, True)
     page.settings().setAttribute(QWebEngineSettings.WebAttribute.JavascriptCanPaste, True)
     page.scripts().insert(inject_script())
@@ -194,7 +313,7 @@ def main():
 
     SAVES = []
 
-    def on_download(d):
+    def handle_download(d):
         name = d.downloadFileName()
         if SELFTEST:  # no dialog in the headless test: save to a folder like the dialog/batch logic would, and record it
             folder = os.path.join(os.environ.get("HOME", "/tmp"), "selftest-saves")
@@ -231,6 +350,20 @@ def main():
         d.setDownloadDirectory(os.path.dirname(path))
         d.setDownloadFileName(os.path.basename(path))
         d.accept()
+    DL = {"queue": [], "busy": False}
+
+    def on_download(d):
+        # Several downloads used to arrive while the first save dialog was open (its nested event loop delivered them), and each opened
+        # ITS OWN dialog. Queue them and handle one at a time.
+        DL["queue"].append(d)
+        if DL["busy"]:
+            return
+        DL["busy"] = True
+        try:
+            while DL["queue"]:
+                handle_download(DL["queue"].pop(0))
+        finally:
+            DL["busy"] = False
     profile.downloadRequested.connect(on_download)
 
     with open(os.path.join(HERE, "laundromat.html"), "rb") as fh:
@@ -340,7 +473,7 @@ def main():
                 QTimer.singleShot(400, next_stage)
 
             def run_it():
-                page.runJavaScript("document.getElementById('strip-go').click();0")
+                page.runJavaScript("document.querySelector('input[name=sout][value=zip]').click();document.getElementById('strip-go').click();0")
                 QTimer.singleShot(9000, lambda: page.runJavaScript(
                     "JSON.stringify({sum:document.getElementById('spsum').innerText,done:document.getElementById('sp-done').style.display})",
                     lambda raw: (res.__setitem__("done", json.loads(raw)), after_run())))
@@ -375,8 +508,10 @@ def main():
                 QTimer.singleShot(9000, probe)
 
             def finish_batch():
+                import glob
                 zips = [s for s in SAVES if s.endswith(".zip")]
-                files = [s for s in SAVES if not s.endswith(".zip")]
+                picked = os.path.join(os.environ.get("HOME", "/tmp"), "selftest-picked")
+                files = sorted(glob.glob(os.path.join(picked, "**", "*.clean.*"), recursive=True))
                 ok_ = True
                 zr = res.get("zip", {})
                 print("batch (zip): summary shown:", "yes" if "stripped" in zr.get("sum", "") and zr.get("done") == "inline-block" and zr.get("fill") == "100%" else "NO",
@@ -395,8 +530,17 @@ def main():
                     print("batch ZIP on disk: NO (%s)" % type(e).__name__)
                 ok_ = ok_ and zip_ok
                 files_ok = len(files) == len(names) and all(".clean." in os.path.basename(f) for f in files) and all(not _strip.inspect(open(f, "rb").read())["found"] for f in files)
-                print("batch (individual files): %d saved to one folder after a single prompt, all verified clean: %s" % (len(files), "yes" if files_ok else "NO"))
-                ok_ = ok_ and files_ok
+                no_dialogs = len(zips) == 1 and len([s for s in SAVES if not s.endswith(".zip")]) == 0   # only the ZIP went through the download/save path
+                src = os.path.join(os.environ.get("HOME", "/tmp"), "selftest-src", "Photos")
+                fr = res.get("folder", {})
+                default_ok = fr.get("default") == src + "-cleaned" and fr.get("row") == "block"
+                if not default_ok:
+                    print("  default folder check: equal=%s, row=%s, same length=%s" % (fr.get("default") == src + "-cleaned", fr.get("row"), len(fr.get("default") or "") == len(src + "-cleaned")))
+                change_ok = (fr.get("changed") or "").endswith("selftest-picked")
+                print("batch output folder: default is '<source>-cleaned' next to the originals: %s | change button works: %s" % ("yes" if default_ok else "NO (%s)" % fr.get("default"), "yes" if change_ok else "NO"))
+                print("batch (folder): %d files written straight into the chosen folder, all verified clean: %s | no save dialogs used: %s" % (
+                    len(files), "yes" if files_ok else "NO", "yes" if no_dialogs else "NO"))
+                ok_ = ok_ and files_ok and no_dialogs and default_ok and change_ok
                 if batch_shot:
                     print("batch screenshot:", "saved" if view.grab().save(batch_shot) else "FAILED")
                 state["good"] = state["good"] and ok_
@@ -404,8 +548,24 @@ def main():
                 QTimer.singleShot(400, (lambda: archive_stage(next_stage)) if archive_zip else next_stage)
 
             def second():
-                page.runJavaScript("document.getElementById('sp-done').click();openStrip(window.__bf);0")
-                QTimer.singleShot(3500, lambda: run_mode("files", finish_batch))
+                src = os.path.join(os.environ.get("HOME", "/tmp"), "selftest-src", "Photos")
+                os.makedirs(src, exist_ok=True)   # pretend the user dropped this folder: the app records the real path
+                page.runJavaScript("document.getElementById('sp-done').click();(async function(){await api('/native/_test_sources',{paths:['%s']});openStrip(window.__bf)})();0" % src)
+
+                def read_default():
+                    # the dialog remembers the last "save as" choice (zip, from the first run): pick "folder" like a user would
+                    page.runJavaScript("document.querySelector('input[name=sout][value=files]').click();JSON.stringify({default:document.getElementById('outdir').textContent,"
+                                       "row:document.getElementById('outrow').style.display})",
+                                       lambda raw: (res.__setitem__("folder", json.loads(raw)), click_change()))
+
+                def click_change():
+                    page.runJavaScript("document.getElementById('outchange').click();0")
+
+                    def read_changed():
+                        page.runJavaScript("document.getElementById('outdir').textContent",
+                                           lambda t: (res["folder"].__setitem__("changed", t), run_mode("files", finish_batch)))
+                    QTimer.singleShot(1500, read_changed)
+                QTimer.singleShot(3500, read_default)
 
             QTimer.singleShot(3500, lambda: run_mode("zip", second))
 
