@@ -9,6 +9,7 @@ Run:  python3 app.py            (needs PyQt6 + PyQt6-WebEngine)
 """
 import json
 import os
+import re
 import sys
 import threading
 import time
@@ -637,6 +638,9 @@ def main():
 
             def measure(label, done):
                 def got(d):
+                    if shot:  # visual review: dist/design-<label>.png next to the main screenshot
+                        fn = os.path.join(os.path.dirname(shot), "design-" + re.sub(r"[^a-z0-9x]+", "-", label.lower()).strip("-") + ".png")
+                        view.grab().save(fn)
                     for pr in d.get("problems", []):
                         problems.append("%s: %s" % (label, pr))
                     print("design: %-22s %s (%dx%d%s%s)" % (label, "ok" if not d.get("problems") else "NO - " + "; ".join(d["problems"]), d.get("vw", 0), d.get("vh", 0),

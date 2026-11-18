@@ -174,7 +174,7 @@ Rules:
 - Views inside one dialog (strip: setup > progress) toggle with the `hidden` attribute (`[hidden]` always wins), never `style.display`, and the title updates
   (`strip metadata` > `stripping metadata` > `strip metadata · done`).
 - **Phosphor/amber** scanlines also cover dialogs (`.dlg::after`).
-- Dev only: `#dlg=terms|choice|strip|archive|progress|editor|zoom` opens a dialog with fake data; `#shot=SECONDS` holds a headless screenshot. Use them to review every change.
+- Visual review: `docker/build.sh` saves a screenshot of every dialog (and the editor at each tested size) to `dist/design-*.png`; look at them after every UI change.
 
 ### 7.1 The image editor (the one dialog that fills the window)
 
@@ -245,7 +245,7 @@ Qt windows (file picker, folder picker, save, message boxes, prompts) are drawn 
 2. Commands are `.act` rows with a red hot letter, unique within the view; settings are `.opt` rows; counts are `.cnt`; small in-panel controls are `.btn`.
 3. Dialog = the anatomy in section 7: `dlgwrap` > `dlgbody` + `dlgfoot`, primary action first with `autofocus`, hint right, `--dw` set, nothing fixed-height.
 4. Only theme tokens; works in kvm, navy, phosphor (square, glow) and amber.
-5. Open it with `#dlg=...` in a headless browser at **1280x720** and at **2560x1300**; the footer is visible, titles are not clipped, nothing is dead space or scrolls needlessly.
+5. Build (`docker/build.sh`) and look at `dist/design-*.png` (**1280x720** dialogs, editor up to **2560x1300**), then the AppImage itself; the footer is visible, titles are not clipped, nothing is dead space or scrolls needlessly.
 6. Qt side: palette keys added to `qt_theme.PALETTES` if you add a token; new Qt window built from `qt_widgets` pieces.
 7. Wording is lowercase and honest about what is and is not protected.
 8. `python3 -I tests/test_design.py` passes, `docker/build.sh` passes (self-test design stage), CHANGELOG and this file updated if a rule changed.

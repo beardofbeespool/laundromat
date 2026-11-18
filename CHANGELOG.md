@@ -2,6 +2,11 @@
 
 Versioning: semver. Every release = a commit, an annotated `vX.Y.Z` tag, and an AppImage (+ sha256) attached to the Gitea release.
 
+## 0.4.1
+- Retired the browser dev/testing mode: `run.sh`, the dev URL hashes (`#dlg=`, `#shot=`, `#demo`, theme hashes) and the dev-only `/_wait` endpoint are gone. Test with the AppImage.
+  `laundromat.py serve` stays only for LAN self-hosting (password required off loopback) and a possible later Docker image.
+- The Docker self-test now saves a screenshot of every design check (`dist/design-*.png`: each dialog at 1280x720, the editor at 1280x720 .. 2560x1300) for visual review.
+
 ## 0.4.0
 - **Design language document: `docs/DESIGN.md`.** The exact rules the app follows (themes and every token, panel anatomy and the meaning of each border color, controls, states,
   layout, dialog anatomy, the image editor, motion, glyphs, wording and tone, Qt windows, anti-patterns, a checklist). It is the reference for every future window.

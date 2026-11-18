@@ -89,13 +89,6 @@ class Handler(BaseHTTPRequestHandler):
                              "img-src data: blob: 'self'; connect-src 'self'")
             self.end_headers()
             self.wfile.write(page)
-        elif self.path.split("?")[0] == "/_wait" and os.environ.get("LAUNDROMAT_DEV") == "1":  # dev only: lets headless screenshots wait for fetches (?s=SECONDS, max 25)
-            try:
-                time.sleep(min(25.0, float(self.path.partition("s=")[2] or 3)))
-            except ValueError:
-                time.sleep(3)
-            self.send_response(204)
-            self.end_headers()
         elif self.path == "/api/status":
             if self.headers.get("X-Laundromat-Token") != TOKEN:
                 return self._json({"error": "bad token"}, 403)
@@ -126,7 +119,7 @@ def serve(host, port):
         sys.exit("laundromat: refusing to bind %s without LAUNDROMAT_PASSWORD set (raw text would cross the network)." % host)
     CFG.update(host=host, port=port, password=pw)
     core.self_test()
-    pidfile = os.path.join(HERE, ".laundromat-%d.pid" % port)  # per port, so run.sh restarts the right instance
+    pidfile = os.path.join(HERE, ".laundromat-%d.pid" % port)  # per port, so a restart stops the right instance
     with open(pidfile, "w") as fh:
         fh.write(str(os.getpid()))
 

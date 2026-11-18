@@ -569,7 +569,7 @@ function setFlagBar(r,n){const bar=$("flagbar"),pane=document.querySelector(".p-
     pane.classList.add("flagged")}
   else{bar.style.display="none";pane.classList.remove("flagged")}
   $("livestat").classList.toggle("flag",!!(r.flagged||r.withheld))}
-function forceFlag(r){ /* dev hook for screenshots: #flagdemo forces a flagged result with a fake leftover */
+function forceFlag(r){ /* self-test hook (window.__forceFlag): forces a flagged result with a fake leftover */
   if(window.__forceFlag){r.flagged=true;r.why=window.__forceFlag;r.text+="\nleftover example: someone@example.org"}return r}
 async function checkWin(w){ /* flag status of a window that is not the current one (e.g. several dropped files) */
   const t=w.text;if(!t.trim()||t.length>2e6){w.flag="";return}
@@ -1100,31 +1100,6 @@ document.addEventListener("keydown",e=>{const od=document.querySelectorAll("dial
 /* ---------- go ---------- */
 renderWins();renderStats();status();
 log("laundromat ready. everything runs locally. dirty in, clean out.","g");
-{const hs=location.hash.slice(1).split(",");const th=hs.find(x=>THEMES.includes(x));if(th)setTheme(th);if(hs.includes("demo"))loadDemo();if(hs.includes("flagdemo")){window.__forceFlag="possible PII remained (email)"}const dk=(hs.find(x=>x.startsWith("dlg="))||"").slice(4);if(dk)devDialog(dk);
-  const ws=(hs.find(x=>x.startsWith("shot"))||"");if(ws)new Image().src="/_wait"+(ws.includes("=")?"?s="+ws.split("=")[1]:"")}
-/* DEV ONLY (hash): #dlg=terms|choice|strip|archive|editor|progress opens that dialog with fake data, for design reviews and screenshots. #shot=SECONDS holds a headless screenshot until then. */
-function devZoom(){ /* waits for the editor, zooms to 400%, then wheels in 3 notches at a point in the middle of the stage and reports how far that image point drifted (should be ~0px) */
-  const t=setInterval(()=>{if(!(curImg&&$("imgdlg").open))return;clearInterval(t);setTimeout(()=>{
-    const w=$("imgwrap"),wr=w.getBoundingClientRect();zoomBy(4/zoom);const cx=wr.left+wr.width*.45,cy=wr.top+wr.height*.55;
-    const cv=$("cv"),r=cv.getBoundingClientRect(),ix=(cx-r.left)/zoom,iy=(cy-r.top)/zoom,z0=zoom,drifts=[];
-    for(let i=0;i<3;i++){w.dispatchEvent(new WheelEvent("wheel",{deltaY:-100,clientX:cx,clientY:cy,bubbles:true,cancelable:true}));
-      const r2=cv.getBoundingClientRect();drifts.push((r2.left+ix*zoom-cx).toFixed(1)+"/"+(r2.top+iy*zoom-cy).toFixed(1))}
-    for(let i=0;i<3;i++){w.dispatchEvent(new WheelEvent("wheel",{deltaY:100,clientX:cx,clientY:cy,bubbles:true,cancelable:true}));
-      const r2=cv.getBoundingClientRect();drifts.push((r2.left+ix*zoom-cx).toFixed(1)+"/"+(r2.top+iy*zoom-cy).toFixed(1))}
-    $("banner").textContent="zoom test: "+Math.round(z0*100)+"% in x3, out x3 -> "+Math.round(zoom*100)+"%; drift (x/y px) "+drifts.join("  ")},300)},200)}
-async function devDialog(k){
-  const jpg=(n,w,h2)=>new Promise(res=>{const c=document.createElement("canvas");c.width=w||64;c.height=h2||48;const g=c.getContext("2d");g.fillStyle="#456";g.fillRect(0,0,c.width,c.height);c.toBlob(b=>{const f=new File([b],n,{type:"image/jpeg"});f.__path="trip-2026/"+n;res(f)},"image/jpeg")});
-  const many=async n=>{const a=[];for(let i=1;i<=n;i++)a.push(await jpg("IMG_"+String(i).padStart(4,"0")+".jpg"));return a};
-  if(k==="terms")$("b-terms").click();
-  else if(k==="choice")routeImages(await many(3),null);
-  else if(k==="strip"||k==="progress"){await openStrip(await many(7));if(k==="progress")setTimeout(()=>$("strip-go").click(),700)}
-  else if(k==="keys"){await openStrip(await many(2));const kd=c=>document.dispatchEvent(new KeyboardEvent("keydown",{key:c,altKey:true,bubbles:true,cancelable:true}));
-    kd("u");const a=curLevel();kd("e");const b=curLevel();kd("p");const c=curLevel();
-    $("striptitle").textContent="keys test: alt+u="+a+" alt+e="+b+" alt+p="+c+" termdlg open="+$("termdlg").open+" dialogs open="+document.querySelectorAll("dialog[open]").length}
-  else if(k==="archive"){archiveInfo=[{file:{name:"immich-fake.zip"},name:"immich-fake.zip",photos:6,others:[{name:"a.json"},{name:"b.mp4"}],unsup:[{name:"c.heic"}],junk:2}];await openStrip(await many(6))}
-  else if(k==="editor"||k==="zoom"){if(k==="zoom")devZoom();const c=document.createElement("canvas");c.width=770;c.height=280;const g=c.getContext("2d");g.fillStyle="#1d2426";g.fillRect(0,0,770,280);g.fillStyle="#e6e6e6";g.font="15px monospace";
-    ["$ ping example.org","64 bytes from 203.0.113.42: icmp_seq=1 ttl=120 time=8.72 ms","64 bytes from 203.0.113.42: icmp_seq=2 ttl=120 time=5.95 ms","login ok user=alice.example@example.com","Name: Jordan Rivera  tel (555) 010-9999","12 packets transmitted, 12 received, 0% packet loss"].forEach((t,i)=>g.fillText(t,10,24+i*22));
-    c.toBlob(b=>handleFiles([new File([b],"Screenshot_fake.png",{type:"image/png"})],"edit"),"image/png")}}
 </script>
 </body>
 </html>
