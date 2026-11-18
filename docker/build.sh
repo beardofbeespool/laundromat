@@ -17,6 +17,12 @@ RUN=(docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp/home)
 if [ "$TESTONLY" = 0 ]; then
   "${RUN[@]}" -v "$R":/src "$IMG" build
 fi
+if [ "$SKIP" = 0 ] && [ -d "$R/packaging/build/AppDir" ]; then
+  echo "== Qt window tests (the AppDir's Python, offscreen, no network)"
+  "${RUN[@]}" --network none --tmpfs "/tmp/home:rw,mode=0755,uid=$(id -u),gid=$(id -g)" -e QT_QPA_PLATFORM=offscreen --entrypoint bash -v "$R":/src:ro "$IMG" -c '
+    A=/src/packaging/build/AppDir; export LD_LIBRARY_PATH=$A/usr/lib QTWEBENGINE_DISABLE_SANDBOX=1
+    cd /src && $A/usr/python/bin/python3 -I tests/test_qt_widgets.py 2>&1 | grep -v "WARN\|propagateSizeHints\|ontconfig\|does not support raise"; exit ${PIPESTATUS[0]}'
+fi
 if [ "$SKIP" = 0 ]; then
   ENGINE="$HOME/.claude/pii-guard"
   [ -d "$ENGINE" ] || { echo "pii-guard not found under ~/.claude (needed for the self-test; --no-test skips it)" >&2; exit 1; }

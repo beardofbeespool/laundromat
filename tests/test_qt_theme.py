@@ -27,6 +27,29 @@ for name, p in qt_theme.PALETTES.items():
         if norm(css.get(var, "")) != norm(p[key]):
             mism.append((name, key, css.get(var), p[key]))
 check(not mism, "Qt palettes equal the page's CSS variables for all themes (%s)" % (mism[:2] or "no differences"))
+pm = []
+for name, p in qt_theme.PALETTES.items():
+    blk = re.search(r'html\[data-theme="%s"\]\{(.*?)\}' % name, html, re.S).group(1)
+    css = dict(re.findall(r"--([\w-]+):([^;]+)", blk))
+    for k, v in p["panels"].items():
+        if norm(css.get("b-" + {"dirty": "dirty", "clean": "clean", "stats": "stats", "win": "win", "act": "act", "con": "con"}[k], "")) != norm(v): pm.append((name, k))
+    for n, v in enumerate(p["g"], 1):
+        if norm(css.get("g%d" % n, "")) != norm(v): pm.append((name, "g%d" % n))
+check(not pm, "per-panel border colours and the meter gradient equal the page's CSS for all themes (%s)" % (pm[:2] or "no differences"))
+check(len({tuple(sorted(p["panels"].values())) for p in qt_theme.PALETTES.values()}) == 4 and len(set(qt_theme.PALETTES["kvm"]["panels"].values())) >= 5, "the default theme is multi-coloured (5+ different panel border colours)")
+def lum(h):
+    h = h.lstrip("#"); c = [int(h[i:i + 2], 16) / 255 for i in (0, 2, 4)]
+    c = [x / 12.92 if x <= 0.03928 else ((x + 0.055) / 1.055) ** 2.4 for x in c]
+    return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]
+def contrast(a, b):
+    la, lb = sorted((lum(a), lum(b)), reverse=True); return (la + 0.05) / (lb + 0.05)
+low = []
+for name, p in qt_theme.PALETTES.items():
+    for fg, bg, need_ratio, what in (("selfg", "sel", 4.5, "hover/selection text on the selection bar"), ("fg", "bg", 7, "body text"), ("acc", "bg", 7, "titles"),
+                                     ("hot", "bg", 4.5, "hotkey letters"), ("dim", "bg", 3.0, "dim text")):
+        r = contrast(p[fg], p[bg])
+        if r < need_ratio: low.append((name, what, round(r, 1)))
+check(not low, "every theme keeps readable contrast: hover text on the selection bar, body text, titles, hotkeys (%s)" % (low or "all pass"))
 check(qt_theme.title("save cleaned file") == "┤ save cleaned file ├", "window titles use the btop-style brackets")
 check('"JetBrains Mono"' in qt_theme.qss("kvm") and "monospace" in qt_theme.qss("kvm"), "the same monospace font stack as the page")
 print("\nRESULT:", "FAILURES" if FAILED else "all passed"); sys.exit(1 if FAILED else 0)

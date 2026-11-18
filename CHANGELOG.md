@@ -2,6 +2,19 @@
 
 Versioning: semver. Every release = a commit, an annotated `vX.Y.Z` tag, and an AppImage (+ sha256) attached to the Gitea release.
 
+## 0.3.5
+- Redesign: the file/folder picker is rebuilt from the main screen's own pieces instead of a skinned Qt dialog. Separate PANELS with their own border colours
+  and the title set into the border (`┤ 2files ├`, red hotkey letter) exactly like the page: places (gray), files (olive), actions (teal), name (salmon), top
+  path panel; in the default theme that is five different outline colours. An "actions" list with red hotkeys and Alt+letter shortcuts (s/o accept, n new
+  folder, u up, m home, h hidden files, c cancel). Hover is a solid selection-colour bar with dark text, PAINTED BY US, so letters can never vanish (the old
+  stylesheet hover swapped only the text colour, which turned it black when the background did not paint).
+- Icons: Qt's tiny dark toolbar icons are replaced by bordered text glyphs (<- -> up +), and file/folder/image/archive/drive icons are drawn as clear outlines in the
+  theme's colours, with a dark variant on the selection bar. Message boxes (and the page's confirm/alert) use the same panels.
+- Fix: "show hidden files" was always on (QDir.NoFilter is -1, every flag); dotfiles are hidden by default now.
+- Tests (tests/test_qt_widgets.py, part of the build gate): panel border colours sampled from rendered pixels for all four themes and four distinct outline colours
+  in kvm; hover fill + dark text pixels; icon stroke visibility and the selected variant; filters, hidden files, multi-select returns files only, folder
+  create/enter, ../ names cannot escape, overwrite confirmation. Contrast ratios (hover text on the bar, body, titles, hotkeys) are checked for every theme.
+
 ## 0.3.4
 - New: the app's own Qt windows now look like the page. The save dialog, the output-folder picker and message boxes use the same btop-style themes (kvm, navy,
   phosphor, amber): same colours, monospace font, rounded or square borders per theme, dashed header, themed buttons and selection bar, "┤ title ├" window

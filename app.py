@@ -35,6 +35,7 @@ import api  # noqa: E402
 import core  # noqa: E402
 import outdir  # noqa: E402
 import qt_theme  # noqa: E402
+from qt_widgets import LmMessage  # noqa: E402
 core.TRACE_HOOK = trace
 trace('python modules imported (core, api)')
 from PyQt6.QtCore import (QEvent, QFile, QIODevice, QObject, QStandardPaths, Qt, QTimer, QUrl,  # noqa: E402
@@ -102,7 +103,7 @@ def native_route(route, p):
     if route == "/native/theme":
         name = str(p.get("theme", "kvm"))
         if name in qt_theme.PALETTES:
-            run_on_gui(lambda: QApplication.instance().setStyleSheet(qt_theme.qss(name)))   # every Qt window opened from now on matches the page
+            run_on_gui(lambda: QApplication.instance().setStyleSheet(qt_theme.set_theme(name)))   # every Qt window opened from now on matches the page
         return {"ok": True}
     if route == "/native/sources":
         return {"paths": list(SOURCE_PATHS)}
@@ -236,10 +237,10 @@ class Page(QWebEnginePage):
         return None
 
     def javaScriptConfirm(self, origin, msg):
-        return QMessageBox.question(self.win, qt_theme.title("laundromat"), msg) == QMessageBox.StandardButton.Yes
+        return LmMessage.ask(self.win, "laundromat", msg)
 
     def javaScriptAlert(self, origin, msg):
-        QMessageBox.information(self.win, qt_theme.title("laundromat"), msg)
+        LmMessage.info(self.win, "laundromat", msg)
 
     def javaScriptConsoleMessage(self, level, message, line, source):
         if SELFTEST:
@@ -278,7 +279,7 @@ def main():
     global GUI
     app.setApplicationName("Laundromat")
     GUI = GuiCall()
-    app.setStyleSheet(qt_theme.qss("kvm"))
+    app.setStyleSheet(qt_theme.set_theme("kvm"))
     app.setDesktopFileName("laundromat")
     trace("QApplication created")
     try:
@@ -290,7 +291,7 @@ def main():
         if SELFTEST:
             print("SELFTEST FAIL:", e)
             return 2
-        QMessageBox.critical(None, qt_theme.title("laundromat"), str(e))
+        LmMessage.error(None, "laundromat", str(e))
         return 2
 
     data_dir = os.path.join(QStandardPaths.writableLocation(QStandardPaths.StandardLocation.GenericDataLocation), "laundromat")
@@ -395,7 +396,7 @@ def main():
                 print("SELFTEST FAIL:", core.READY_ERR)
                 app.exit(2)
             else:
-                QMessageBox.critical(view, qt_theme.title("laundromat"), core.READY_ERR)
+                LmMessage.error(view, "laundromat", core.READY_ERR)
                 app.exit(2)
     ready_timer.timeout.connect(poll_ready)
     ready_timer.start(150)

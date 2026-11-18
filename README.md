@@ -38,7 +38,7 @@ For photos you just want clean (no redaction): drop photos or a whole FOLDER ont
 JPEG/PNG pixels are copied untouched; orientation and color profile are kept unless you say otherwise; the output is re-inspected and reported.
 
 ## AppImage (native window, no server)
-The app's own save/folder/pick dialogs are Qt windows themed like the page (follow the theme you pick). `LAUNDROMAT_SYSTEM_PICKER=1` switches the pickers back to your system dialogs.
+The app's own save/folder/pick dialogs are built from the page's design pieces (titled colored panels, red hotkeys, Alt+letter actions, drawn icons) and follow the theme you pick. `LAUNDROMAT_SYSTEM_PICKER=1` switches the pickers back to your system dialogs.
 `app.py` is the same UI in a native PyQt6 WebEngine window: no HTTP server, no open port, all network requests blocked, work done in-process over a QWebChannel bridge (`api.py` is shared with the web server). The engine is loaded from `~/.claude/pii-guard` (not bundled), so it stays in sync with the hooks.
 Build (inside Docker; nothing is downloaded or executed on the host): `docker/build.sh [--rebuild-image] [--no-test]` -> `dist/Laundromat-x86_64.AppImage` (+ `dist/selftest.png`). Debian bookworm builder image `laundromat-builder`; the engine CODE is mounted read-only for the headless self-test, your hashed blacklist is not mounted. Bundles CPython 3.13, PyQt6 + WebEngine, Pillow, tesseract 5 and English data. Run the AppImage with `--appimage-extract-and-run` if FUSE isn't installed.
 Startup timing: `LAUNDROMAT_TRACE=1 ./Laundromat-*.AppImage` prints a timeline (timings only). Headless check of the native window: `QT_QPA_PLATFORM=offscreen python3 app.py --selftest --shot out.png`.
