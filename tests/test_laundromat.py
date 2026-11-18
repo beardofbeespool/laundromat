@@ -113,6 +113,15 @@ if core.faces_available():
     f = core.detect_faces(core.load_clean_image(shot))
     (ok if all(type(v) is float for t_ in f for v in t_) else bad)("detect_faces returns plain floats")
 
+# host names: the reverse-DNS name next to an IP is redacted; plain public domains and file names are not
+hn = core.wash_text("64 bytes from ncorda-ao-in-f14.1e100.net (192.168.77.5): icmp_seq=1 ttl=120")
+(ok if "1e100" not in hn and "ncorda" not in hn and "icmp_seq=1" in hn and "ttl=120" in hn else bad)("3-label host name redacted, rest of the line kept")
+keep = core.wash_text("ping google.com and open report.final.csv then v1.2.3 and config.yaml")
+(ok if all(x in keep for x in ("google.com", "report.final.csv", "v1.2.3", "config.yaml")) else bad)("public 2-label domain, file names and versions are left alone")
+pv = core.wash_text("nas.local printer.lan https://www.example.com/path mail jane.doe@example.com")
+(ok if "nas.local" not in pv and "printer.lan" not in pv and "www.example.com" not in pv else bad)("private-TLD names and URL hosts redacted")
+core.allow_add("www.example.com"); (ok if "www.example.com" in core.wash_text("see https://www.example.com/x") else bad)("session allow still overrides the host rule"); core.allow_reset()
+
 # OCR boxes only the words that need redacting (not whole lines)
 from PIL import ImageFont as _F, ImageDraw as _D
 _fnt = _F.load_default(size=30)

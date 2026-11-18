@@ -2,7 +2,7 @@
 
 Wash PII out of text, files and images. Dirty in, clean out. **Fully local**: no API, no keys, no network calls, no telemetry.
 
-Uses the shared **pii-guard engine** (`~/.claude/pii-guard`), the same knowledge base as the `pii-cleanse` GUI and the Claude Code hooks: its salted-hash blacklist and allow-list are shared, so terms added here show up there and vice versa. `extra_rules.py` is a thin supplement for gaps the engine misses (SSN, phone, cards, `pw=` secrets, "Name: X"); upstream those into the engine when ready.
+Uses the shared **pii-guard engine** (`~/.claude/pii-guard`), the same knowledge base as the `pii-cleanse` GUI and the Claude Code hooks: its salted-hash blacklist and allow-list are shared, so terms added here show up there and vice versa. `extra_rules.py` is a thin supplement for gaps the engine misses (SSN, phone, cards, `pw=` secrets, "Name: X", host names); upstream those into the engine when ready.
 
 ## Run / restart
     ./run.sh                    # http://127.0.0.1:8765/ ; running it again stops the old instance first

@@ -2,6 +2,12 @@
 
 Versioning: semver. Every release = a commit, an annotated `vX.Y.Z` tag, and an AppImage (+ sha256) attached to the Gitea release.
 
+## 0.2.3
+- New: host-name redaction (supplement rule). Names with 3+ labels ending in a real TLD (e.g. reverse-DNS names like `x-f14.1e100.net`,
+  URL hosts) and any name under a private TLD (`nas.local`, `printer.lan`, `.home`, `.internal`, `.corp`) become `<HOST>`. Two-label public
+  domains (`google.com`), file names (`report.final.csv`) and versions are deliberately left alone. Session "allow" overrides it. OCR picks it
+  up automatically, so the host name next to a redacted IP now gets boxed too.
+
 ## 0.2.2
 - Change: OCR redacts only what needs redacting. It used to box a whole text line whenever anything on it changed; it now aligns the
   original words against the washed text and boxes only the changed words (the IP, not "64 bytes from ... icmp_seq ... time="). Boxes are

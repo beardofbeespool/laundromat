@@ -38,6 +38,13 @@ EXTRA_RULES = [
     (re.compile(r"(?<![\w.])(?:\+\d{1,3}[ .-]?)?(?:\(\d{3}\)\s?|\d{3}[ .-])\d{3}[ .-]\d{4}(?!\d)"), "<PHONE>"),
     (re.compile(r"(?<![\d.])(?:\d[ -]?){12,18}\d(?![\d.])"),
      lambda m: "<CARD>" if _luhn(m.group(0)) else m.group(0)),
+    # host names: 3+ labels ending in a real TLD (x.y.net, incl. reverse-DNS names), or any name under a private TLD (nas.local).
+    # Two-label public names (google.com) are left alone on purpose; add specific ones to the blacklist if they matter.
+    (re.compile(r"(?<![\w@.-])(?:[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?\.){2,}"
+                r"(?:com|net|org|edu|gov|mil|int|io|co|dev|app|xyz|info|biz|me|us|uk|de|fr|nl|ru|cn|jp|in|au|ca|eu|ch|se|no|es|it|br|tv|cc|"
+                r"online|site|cloud|tech|arpa)(?![\w-])", re.I), "<HOST>"),
+    (re.compile(r"(?<![\w@.-])(?:[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?\.)+"
+                r"(?:local|lan|home|internal|corp|localdomain|intranet)(?![\w-])", re.I), "<HOST>"),
     # names after a title or a "name:" label. One line only ([ \t], never \s), case-insensitive ONLY on the keyword.
     (re.compile(r"\b((?:Mr|Mrs|Ms|Miss|Dr|Dear)\.?[ \t]+)[A-Z][a-z]+(?:[ \t]+[A-Z][a-z]+)?"), r"\1<NAME>"),
     (re.compile(r"\b((?i:(?:full |first |last |user |customer |contact )?name)[ \t]*[:=][ \t]*)[A-Z][a-z]+(?:[ \t]+[A-Z][a-z]+)*"),
