@@ -101,7 +101,10 @@ def api(base, hdr, method, path, body=None, ok=(200, 201, 204)):
             raw = r.read()
             return r.status, (json.loads(raw) if raw else {})
     except urllib.error.HTTPError as e:
-        return e.code, {}
+        try:
+            return e.code, json.loads(e.read() or b"{}")
+        except Exception:
+            return e.code, {}
 
 
 def curl_upload(hdr, url, filepath):
@@ -119,8 +122,13 @@ def main():
     if sh("git", "status", "--porcelain").stdout.strip():
         die("working tree is not clean; commit first")
     t = sh("git", "rev-parse", tag + "^{commit}")
-    if t.returncode or t.stdout.strip() != sh("git", "rev-parse", "HEAD").stdout.strip():
-        die("tag %s must exist and point at HEAD (commit, then: git tag -a %s -m ...)" % (tag, tag))
+    if t.returncode:
+        die("tag %s does not exist (git tag -a %s -m ...)" % (tag, tag))
+    if t.stdout.strip() != sh("git", "rev-parse", "HEAD").stdout.strip():
+        # Tags are never moved once pushed. Tooling/docs may change after the tag, but nothing baked into the AppImage.
+        inputs = ["core.py", "api.py", "extra_rules.py", "app.py", "laundromat.py", "laundromat.html", "packaging", "docker"]
+        if sh("git", "diff", "--quiet", tag, "HEAD", "--", *inputs).returncode:
+            die("files baked into the AppImage changed after %s; bump the version and rebuild" % tag)
     app = os.path.join(R, "dist", "Laundromat-%s-x86_64.AppImage" % ver)
     if not os.path.exists(app) or not os.path.exists(app + ".sha256"):
         die("missing dist/Laundromat-%s-x86_64.AppImage (+ .sha256); run docker/build.sh first" % ver)
@@ -172,7 +180,7 @@ def main():
     code, rel = api(base, hdr, "POST", "/repos/%s/%s/releases" % (owner, REPO),
                     {"tag_name": tag, "name": "Laundromat " + ver, "body": body, "draft": False, "prerelease": False})
     if code not in (200, 201):
-        die("could not create the release (HTTP %d)" % code)
+        die("could not create the release (HTTP %d: %s)" % (code, (rel or {}).get("message", "no message")))
     for f in (app, app + ".sha256"):
         u = "%s/api/v1/repos/%s/%s/releases/%d/assets?name=%s" % (base, owner, REPO, rel["id"], urllib.parse.quote(os.path.basename(f)))
         c = curl_upload(hdr, u, f)
