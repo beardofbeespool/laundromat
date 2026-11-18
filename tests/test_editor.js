@@ -22,4 +22,21 @@ e = resizeEllipse(e0, 4, [5000, 5000], false);
 ok(e.cx + e.rx <= 1000 + 1e-6 && e.cy + e.ry <= 800 + 1e-6, "cannot grow outside the image");
 e = resizeEllipse(e0, 0 /*nw*/, [250, 300], false);
 ok(e.rx >= 3 && e.ry >= 3, "dragging a corner through the opposite one keeps a valid minimum size");
-process.exit(fail);
+if (fail) process.exitCode = 1;
+
+// ---- multi-select helpers (pure functions taken from the page)
+{
+  const src2 = [grab(/function clampMove\([\s\S]*?\n  return[^\n]*\n/), grab(/function rangeIdx\([^\n]*\n/), grab(/function toggleIn\([^\n]*\n/)].join("\n");
+  const { clampMove, rangeIdx, toggleIn } = new Function(src2 + "; return {clampMove, rangeIdx, toggleIn};")();
+  let f2 = 0; const ok2 = (c, m) => { console.log((c ? "ok   " : "FAIL ") + m); if (!c) f2 = 1; };
+  const A = { pts: [[10, 10], [50, 10], [50, 40], [10, 40]] }, B = { pts: [[100, 100], [140, 100], [140, 130]] };
+  let m = clampMove([A, B], 20, 30, 1000, 800);
+  ok2(m[0] === 20 && m[1] === 30, "group move passes through when inside the image");
+  m = clampMove([A, B], -500, -500, 1000, 800);
+  ok2(m[0] === -10 && m[1] === -10, "group move stops at the left/top edge of the union box");
+  m = clampMove([A, B], 5000, 5000, 1000, 800);
+  ok2(m[0] === 860 && m[1] === 670, "group move stops at the right/bottom edge of the union box");
+  ok2(JSON.stringify(rangeIdx(5, 2)) === "[2,3,4,5]", "shift-click range works in either direction");
+  ok2(JSON.stringify(toggleIn(new Set([1, 2]), 2)) === "[1]" && JSON.stringify(toggleIn(new Set([1]), 4)) === "[1,4]", "ctrl-click toggles membership");
+  if (f2) process.exitCode = 1;
+}

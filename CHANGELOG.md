@@ -2,6 +2,12 @@
 
 Versioning: semver. Every release = a commit, an annotated `vX.Y.Z` tag, and an AppImage (+ sha256) attached to the Gitea release.
 
+## 0.2.4
+- New: multi-select in the shapes section. "select all" / "none" buttons, Ctrl+A, Ctrl-click to add/remove, Shift-click for a range (list
+  and image). Color, fill type and strength changes apply to every selected shape; Delete (key or button) removes every selected shape;
+  dragging any selected shape moves the whole group (clamped to the image). There is no separate "delete all" button: select all + Delete.
+- Fix (tests): the node test file ended with process.exit() before later tests could run; they now run (13 editor-logic checks).
+
 ## 0.2.3
 - New: host-name redaction (supplement rule). Names with 3+ labels ending in a real TLD (e.g. reverse-DNS names like `x-f14.1e100.net`,
   URL hosts) and any name under a private TLD (`nas.local`, `printer.lan`, `.home`, `.internal`, `.corp`) become `<HOST>`. Two-label public

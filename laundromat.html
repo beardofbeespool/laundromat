@@ -230,7 +230,9 @@ input[type=color]{width:52px;height:30px;padding:0;border:1px solid var(--acc);b
       </div>
       <div class="grp"><div class="gt">shapes <span id="shcount" class="note"></span></div>
         <div id="shlist"></div>
-        <div class="row2"><button class="btn" id="shdel">delete</button><button class="btn" id="shdelall" title="remove every shape (undo brings them back)">delete all</button><button class="btn" id="shundo">undo</button><button class="btn" id="shredo">redo</button></div>
+        <div class="note" style="margin-bottom:6px">click selects · Ctrl/Shift-click adds · "select all" or Ctrl+A, then Delete removes them all. Color, fill and strength changes apply to every selected shape.</div>
+        <div class="row2" style="margin-bottom:6px"><button class="btn" id="shall" title="select every shape (Ctrl+A); then Delete removes them all, or change color/fill for all at once">select all</button><button class="btn" id="shnone">none</button></div>
+        <div class="row2"><button class="btn" id="shdel">delete</button><button class="btn" id="shundo">undo</button><button class="btn" id="shredo">redo</button></div>
       </div>
       <div class="grp"><div class="gt">view</div>
         <div class="row2"><button class="btn" id="zfit">fit</button><button class="btn" id="z100">100%</button><button class="btn" id="checkfinal">check final output</button></div>
@@ -422,7 +424,7 @@ function handleFiles(list){
   if(imgQueue.length&&!$("imgdlg").open)nextImage();
 }
 /* ---------- image editor: shapes (rect / ellipse / polygon) with solid | blur | pixelate; server renders the final ---------- */
-let curImg=null,imgEl=null,shapes=[],sel=-1,tool="select",undoS=[],redoS=[],finalImg=null,showFinal=false,finalViewed=false,zoom=1,nextId=1;
+let curImg=null,imgEl=null,shapes=[],sel=-1,selSet=new Set(),lastClick=-1,tool="select",undoS=[],redoS=[],finalImg=null,showFinal=false,finalViewed=false,zoom=1,nextId=1;
 let drag=null,drawing=null,polyPts=null,hover=null;
 const HANDLE=8;
 const readB64=f=>new Promise(res=>{const r=new FileReader();r.onload=()=>res(String(r.result).split(",")[1]);r.readAsDataURL(f)});
@@ -436,6 +438,14 @@ function bbox(pts){let x0=1e9,y0=1e9,x1=-1e9,y1=-1e9;pts.forEach(p=>{x0=Math.min
 function pathOf(c,pts){c.beginPath();pts.forEach((p,i)=>i?c.lineTo(p[0],p[1]):c.moveTo(p[0],p[1]));c.closePath()}
 function inPoly(p,pts){let c=false;for(let i=0,j=pts.length-1;i<pts.length;j=i++){const a=pts[i],b=pts[j];if(((a[1]>p[1])!==(b[1]>p[1]))&&(p[0]<(b[0]-a[0])*(p[1]-a[1])/(b[1]-a[1])+a[0]))c=!c}return c}
 function dseg(p,a,b){const dx=b[0]-a[0],dy=b[1]-a[1],l=dx*dx+dy*dy||1;let t=((p[0]-a[0])*dx+(p[1]-a[1])*dy)/l;t=Math.max(0,Math.min(1,t));return[Math.hypot(p[0]-(a[0]+t*dx),p[1]-(a[1]+t*dy)),t]}
+/* multi-select: selSet = every selected index; sel = the single selected index (for corner/handle editing) or -1 */
+function clampMove(list,dx,dy,W,H){let x0=1e9,y0=1e9,x1=-1e9,y1=-1e9;list.forEach(s=>s.pts.forEach(p=>{x0=Math.min(x0,p[0]);y0=Math.min(y0,p[1]);x1=Math.max(x1,p[0]);y1=Math.max(y1,p[1])}));
+  return[Math.min(Math.max(dx,-x0),W-x1),Math.min(Math.max(dy,-y0),H-y1)]}
+function rangeIdx(a,b){const lo=Math.min(a,b),hi=Math.max(a,b);return Array.from({length:hi-lo+1},(_,k)=>lo+k)}
+function toggleIn(set,i){const a=new Set(set);if(a.has(i))a.delete(i);else a.add(i);return[...a]}
+function selectedIds(){return[...selSet].filter(i=>i>=0&&i<shapes.length).sort((a,b)=>a-b)}
+function setSel(arr){selSet=new Set(arr);sel=selSet.size===1?[...selSet][0]:-1;syncControls();renderList();drawEd()}
+function selectAllShapes(){setSel(shapes.map((_,i)=>i))}
 function ellPts(e,n){n=n||48;return Array.from({length:n},(_,i)=>[e.cx+e.rx*Math.cos(2*Math.PI*i/n),e.cy+e.ry*Math.sin(2*Math.PI*i/n)])}
 function syncPts(s){if(s.e)s.pts=ellPts(s.e)}
 const HN=["nw","n","ne","e","se","s","sw","w"],HCUR={nw:"nwse-resize",se:"nwse-resize",ne:"nesw-resize",sw:"nesw-resize",n:"ns-resize",s:"ns-resize",e:"ew-resize",w:"ew-resize"};
@@ -482,7 +492,7 @@ function drawEd(){
   if(showFinal&&finalImg){c.drawImage(finalImg,0,0);return}
   c.drawImage(imgEl,0,0);shapes.forEach(s=>previewShape(c,s));
   const px=scalePx();
-  shapes.forEach((s,i)=>{pathOf(c,s.pts);c.lineWidth=(i===sel?2:1)*px;c.strokeStyle=i===sel?"#ffd400":"rgba(255,255,255,.8)";c.setLineDash(i===sel?[]:[6*px,4*px]);c.stroke()});
+  shapes.forEach((s,i)=>{pathOf(c,s.pts);const on=selSet.has(i);c.lineWidth=(on?2:1)*px;c.strokeStyle=on?"#ffd400":"rgba(255,255,255,.8)";c.setLineDash(on?[]:[6*px,4*px]);c.stroke()});
   c.setLineDash([]);
   drawHandles(c,px);
   c.strokeStyle="#ff4d4d";c.lineWidth=2*px;c.setLineDash([5*px,4*px]);
@@ -498,15 +508,17 @@ function setTool(t){tool=t;polyPts=null;drawing=null;hover=null;document.querySe
 document.querySelectorAll(".tool").forEach(b=>b.onclick=()=>setTool(b.dataset.tool));
 
 function renderList(){
-  const l=$("shlist");l.innerHTML="";$("shcount").textContent="("+shapes.length+")";$("shdelall").textContent="delete all"+(shapes.length?" ("+shapes.length+")":"");
-  shapes.forEach((s,i)=>{const d=document.createElement("div");d.className="item"+(i===sel?" sel":"");d.innerHTML="<span>"+(i+1)+": "+esc(s.kind||"manual")+" · "+s.mode+"</span>";d.onclick=()=>{sel=i;syncControls();renderList();drawEd()};l.appendChild(d)});
-}
+  const l=$("shlist");l.innerHTML="";const n=selectedIds().length;
+  $("shcount").textContent="("+shapes.length+(n>1?" · "+n+" selected":"")+")";
+  $("shdel").textContent="delete"+(n>1?" ("+n+")":"");
+  shapes.forEach((s,i)=>{const d=document.createElement("div");d.className="item"+(selSet.has(i)?" sel":"");d.innerHTML="<span>"+(i+1)+": "+esc(s.kind||"manual")+" · "+s.mode+"</span>";
+    d.onclick=e=>{if(e.shiftKey&&lastClick>=0)setSel(rangeIdx(lastClick,i));else if(e.ctrlKey||e.metaKey)setSel(toggleIn(selSet,i));else setSel([i]);lastClick=i};l.appendChild(d)})}
 function curMode(){return document.querySelector('input[name=mode]:checked').value}
 function syncControls(){
   if(sel>=0&&shapes[sel]){const s=shapes[sel];document.querySelector('input[name=mode][value='+s.mode+']').checked=true;$("shcolor").value=s.color;$("shstr").value=Math.min(120,s.strength);$("shstrv").textContent=s.strength}
   $("shstr").disabled=curMode()==="fill";
 }
-function editSel(fn){if(sel<0||!shapes[sel]){syncControls();return}snap();fn(shapes[sel]);markDirty();renderList();drawEd()}
+function editSel(fn){const ids=selectedIds();if(!ids.length){syncControls();return}snap();ids.forEach(k=>fn(shapes[k]));markDirty();renderList();drawEd()}
 document.querySelectorAll("input[name=mode]").forEach(r=>r.onchange=()=>{$("shstr").disabled=curMode()==="fill";editSel(s=>{s.mode=curMode()})});
 $("shcolor").oninput=()=>{document.querySelector('input[name=mode][value=fill]').checked=true;$("shstr").disabled=true;editSel(s=>{s.mode="fill";s.color=$("shcolor").value})};
 document.querySelectorAll("#swatches .sw").forEach(b=>b.onclick=()=>{$("shcolor").value=b.dataset.c;$("shcolor").oninput()});
@@ -517,13 +529,13 @@ function addRecent(c){c=String(c).toLowerCase();recent=[c].concat(recent.filter(
 $("shcolor").onchange=()=>addRecent($("shcolor").value);renderRecent();
 $("shstr").oninput=()=>{$("shstrv").textContent=$("shstr").value;editSel(s=>{s.strength=+$("shstr").value})};
 $("applyall").onclick=()=>{if(!shapes.length)return;snap();shapes.forEach(s=>{s.mode=curMode();s.color=$("shcolor").value;s.strength=+$("shstr").value});markDirty();renderList();drawEd()};
-$("shdelall").onclick=()=>{if(!shapes.length)return;snap();shapes=[];sel=-1;markDirty();renderList();drawEd()};
-$("shdel").onclick=delSel;function delSel(){if(sel<0)return;snap();shapes.splice(sel,1);sel=-1;markDirty();renderList();drawEd()}
-$("shundo").onclick=()=>{if(!undoS.length)return;redoS.push(JSON.stringify(shapes));shapes=JSON.parse(undoS.pop());sel=-1;markDirty();renderList();drawEd()};
-$("shredo").onclick=()=>{if(!redoS.length)return;undoS.push(JSON.stringify(shapes));shapes=JSON.parse(redoS.pop());sel=-1;markDirty();renderList();drawEd()};
+$("shdel").onclick=delSel;function delSel(){const ids=selectedIds();if(!ids.length)return;snap();ids.sort((a,b)=>b-a).forEach(k=>shapes.splice(k,1));setSel([]);markDirty()}
+$("shall").onclick=selectAllShapes;$("shnone").onclick=()=>setSel([]);
+$("shundo").onclick=()=>{if(!undoS.length)return;redoS.push(JSON.stringify(shapes));shapes=JSON.parse(undoS.pop());setSel([]);markDirty()};
+$("shredo").onclick=()=>{if(!redoS.length)return;undoS.push(JSON.stringify(shapes));shapes=JSON.parse(redoS.pop());setSel([]);markDirty()};
 
-function addShape(pts){snap();shapes.push({id:nextId++,kind:"manual",pts:pts.map(clampP),mode:curMode(),color:$("shcolor").value,strength:+$("shstr").value});sel=shapes.length-1;markDirty();setTool("select");renderList();syncControls();drawEd()}
-function addEllipse(x0,y0,x1,y1){snap();const s={id:nextId++,kind:"manual",e:{cx:(x0+x1)/2,cy:(y0+y1)/2,rx:Math.abs(x1-x0)/2,ry:Math.abs(y1-y0)/2},pts:[],mode:curMode(),color:$("shcolor").value,strength:+$("shstr").value};syncPts(s);shapes.push(s);sel=shapes.length-1;markDirty();setTool("select");renderList();syncControls();drawEd()}
+function addShape(pts){snap();shapes.push({id:nextId++,kind:"manual",pts:pts.map(clampP),mode:curMode(),color:$("shcolor").value,strength:+$("shstr").value});setSel([shapes.length-1]);markDirty();setTool("select")}
+function addEllipse(x0,y0,x1,y1){snap();const s={id:nextId++,kind:"manual",e:{cx:(x0+x1)/2,cy:(y0+y1)/2,rx:Math.abs(x1-x0)/2,ry:Math.abs(y1-y0)/2},pts:[],mode:curMode(),color:$("shcolor").value,strength:+$("shstr").value};syncPts(s);shapes.push(s);setSel([shapes.length-1]);markDirty();setTool("select")}
 function closePoly(){if(polyPts&&polyPts.length>=3)addShape(polyPts);else{polyPts=null;drawEd()}}
 function hitHandle(p){if(sel<0||!shapes[sel])return -1;const r=HANDLE*scalePx();return handlesOf(shapes[sel]).findIndex(q=>Math.hypot(q[0]-p[0],q[1]-p[1])<=r)}
 function hitShape(p){for(let i=shapes.length-1;i>=0;i--)if(inPoly(p,shapes[i].pts))return i;return -1}
@@ -533,17 +545,17 @@ function hitShape(p){for(let i=shapes.length-1;i>=0;i--)if(inPoly(p,shapes[i].pt
       $("shcolor").value="#"+[d[0],d[1],d[2]].map(v=>v.toString(16).padStart(2,"0")).join("");$("shcolor").oninput();addRecent($("shcolor").value);setTool("select");return}
     if(tool==="select"){const hd=hitHandle(p);
       if(hd>=0){const s=shapes[sel];drag=s.e?{t:"e",h:hd,e0:Object.assign({},s.e),snapped:false}:{t:"v",i:hd,snapped:false}}
-      else{const i=hitShape(p);if(i>=0){sel=i;drag={t:"m",last:p,snapped:false};syncControls();renderList()}else{sel=-1;renderList()}}}
+      else{const i=hitShape(p),add=e.shiftKey||e.ctrlKey||e.metaKey;
+        if(i>=0){if(add){setSel(toggleIn(selSet,i))}else{if(!selSet.has(i))setSel([i]);drag={t:"m",last:p,snapped:false,ids:[...selSet]}}}
+        else if(!add){setSel([])}}}
     else if(tool==="rect"||tool==="ellipse"){drawing={start:p,cur:p}}
     else if(tool==="poly"){if(!polyPts)polyPts=[];if(polyPts.length>=3&&Math.hypot(p[0]-polyPts[0][0],p[1]-polyPts[0][1])<=12*scalePx()){closePoly();return}polyPts.push(p)}
     drawEd()};
   cv.onpointermove=e=>{const p=clampP(pt(e));
-    if(drag){const s=shapes[sel];if(!s)return;if(!drag.snapped){snap();drag.snapped=true}
-      if(drag.t==="v"){s.pts[drag.i]=p}
-      else if(drag.t==="e"){s.e=resizeEllipse(drag.e0,drag.h,p,e.shiftKey);syncPts(s)}
-      else{const dx=p[0]-drag.last[0],dy=p[1]-drag.last[1],b=bbox(s.pts);
-        const ddx=Math.min(Math.max(dx,-b[0]),curImg.w-b[2]),ddy=Math.min(Math.max(dy,-b[1]),curImg.h-b[3]);
-        s.pts=s.pts.map(q=>[q[0]+ddx,q[1]+ddy]);if(s.e){s.e.cx+=ddx;s.e.cy+=ddy}drag.last=p}
+    if(drag){if(!drag.snapped){snap();drag.snapped=true}
+      if(drag.t==="m"){const ids=drag.ids,m=clampMove(ids.map(k=>shapes[k]),p[0]-drag.last[0],p[1]-drag.last[1],curImg.w,curImg.h);
+        ids.forEach(k=>{const s=shapes[k];s.pts=s.pts.map(q=>[q[0]+m[0],q[1]+m[1]]);if(s.e){s.e.cx+=m[0];s.e.cy+=m[1]}});drag.last=p}
+      else{const s=shapes[sel];if(!s)return;if(drag.t==="v"){s.pts[drag.i]=p}else{s.e=resizeEllipse(drag.e0,drag.h,p,e.shiftKey);syncPts(s)}}
       drawEd()}
     else if(drawing){drawing.cur=p;drawEd()}
     else if(polyPts){hover=p;drawEd()}
@@ -562,9 +574,11 @@ function hitShape(p){for(let i=shapes.length-1;i>=0;i--)if(inPoly(p,shapes[i].pt
 $("imgdlg").addEventListener("keydown",e=>{
   if(e.target&&e.target.tagName==="INPUT"&&e.target.type!=="checkbox"&&e.target.type!=="radio")return;
   const k=e.key;
+  if((e.ctrlKey||e.metaKey)&&k.toLowerCase()==="a"){e.preventDefault();selectAllShapes();return}
   if(k==="Escape"&&polyPts){e.preventDefault();polyPts=null;drawEd();return}
+  if(k==="Escape"&&selSet.size){e.preventDefault();setSel([]);return}
   if(k==="Enter"&&polyPts){e.preventDefault();closePoly();return}
-  if((k==="Delete"||k==="Backspace")&&sel>=0){e.preventDefault();delSel();return}
+  if((k==="Delete"||k==="Backspace")&&selSet.size){e.preventDefault();delSel();return}
   if((e.ctrlKey||e.metaKey)&&k.toLowerCase()==="z"){e.preventDefault();(e.shiftKey?$("shredo"):$("shundo")).click();return}
   if((e.ctrlKey||e.metaKey)&&k.toLowerCase()==="y"){e.preventDefault();$("shredo").click();return}
   if(!e.ctrlKey&&!e.metaKey&&!e.altKey){const m={v:"select",r:"rect",e:"ellipse",p:"poly",i:"pipette"}[k.toLowerCase()];if(m){e.preventDefault();setTool(m)}}
@@ -590,7 +604,7 @@ async function nextImage(){
   const done=busy("spin cycle: metadata strip + OCR + face detection on "+f.name+" ...");
   try{const r=await api("/api/image/prepare",{data:b64});done();
     curImg={id:r.id,name:f.name,w:r.w,h:r.h,minBlur:r.min_blur_ratio,minPix:r.min_pix_div,faces:r.faces};
-    shapes=r.shapes.map(s=>{const o=Object.assign({id:nextId++},s);if(s.ell){o.e={cx:s.ell[0],cy:s.ell[1],rx:s.ell[2],ry:s.ell[3]};syncPts(o)}return o});sel=-1;undoS=[];redoS=[];finalImg=null;
+    selSet=new Set();lastClick=-1;shapes=r.shapes.map(s=>{const o=Object.assign({id:nextId++},s);if(s.ell){o.e={cx:s.ell[0],cy:s.ell[1],rx:s.ell[2],ry:s.ell[3]};syncPts(o)}return o});sel=-1;undoS=[];redoS=[];finalImg=null;
     const nt=shapes.filter(s=>s.kind==="text").length,nf=shapes.filter(s=>s.kind==="face").length;
     log("image "+f.name+": "+nt+" text region(s), "+nf+" face(s)"+(r.faces?"":" (face detection unavailable)"),r.faces?"g":"w");
     $("imgname").textContent=f.name;
