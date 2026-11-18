@@ -358,7 +358,7 @@ function busy(msg){const line=document.createElement("div");$("console").appendC
   return ()=>{clearInterval(spinT);line.remove()}}
 
 /* ---------- themes ---------- */
-function setTheme(t){document.documentElement.dataset.theme=t;lsSet("theme",t);$("themename").textContent=t}
+function setTheme(t){document.documentElement.dataset.theme=t;lsSet("theme",t);$("themename").textContent=t;if(window.__NATIVE__){api("/native/theme",{theme:t}).catch(()=>{})}}
 $("b-theme").onclick=()=>{const i=THEMES.indexOf(document.documentElement.dataset.theme);setTheme(THEMES[(i+1)%THEMES.length]);log("theme -> "+document.documentElement.dataset.theme)};
 setTheme(document.documentElement.dataset.theme||"kvm");
 

@@ -2,6 +2,16 @@
 
 Versioning: semver. Every release = a commit, an annotated `vX.Y.Z` tag, and an AppImage (+ sha256) attached to the Gitea release.
 
+## 0.3.4
+- New: the app's own Qt windows now look like the page. The save dialog, the output-folder picker and message boxes use the same btop-style themes (kvm, navy,
+  phosphor, amber): same colours, monospace font, rounded or square borders per theme, dashed header, themed buttons and selection bar, "┤ title ├" window
+  titles. The page tells the app when you switch theme, so dialogs opened afterwards match immediately. (The title bar and close buttons are drawn by the
+  desktop and keep your system look.)
+- Change: "pick photos", "pick a folder" and "open files" use the same themed Qt dialogs instead of your system pickers; they remember the last folder.
+  Escape hatch: `LAUNDROMAT_SYSTEM_PICKER=1` restores the system pickers.
+- Tests: Qt palettes are checked against the page's CSS variables for all four themes; the native self-test switches the page theme and checks the Qt
+  stylesheet followed. `tools/qt_dialog_shot.py THEME OUTDIR` renders the dialogs offscreen for a visual check.
+
 ## 0.3.3
 - Fix: stripping several photos in the app opened a "Save cleaned file" window for EVERY photo. All the saves arrived while the first dialog was open (its nested
   event loop delivered them) and each opened its own dialog. Downloads are now strictly serialized, and batches no longer use save dialogs at all.

@@ -34,6 +34,7 @@ if os.environ.get("APPIMAGE") or os.environ.get("LAUNDROMAT_NO_SANDBOX"):
 import api  # noqa: E402
 import core  # noqa: E402
 import outdir  # noqa: E402
+import qt_theme  # noqa: E402
 core.TRACE_HOOK = trace
 trace('python modules imported (core, api)')
 from PyQt6.QtCore import (QEvent, QFile, QIODevice, QObject, QStandardPaths, Qt, QTimer, QUrl,  # noqa: E402
@@ -52,6 +53,7 @@ ALLOWED_SCHEMES = {"data", "blob", "about", "qrc"}
 SOURCE_PATHS = []          # real paths of what the user last dropped/picked (the page itself cannot see them)
 OUT = {"dir": None}        # the folder batch results are written to
 _VIEW = [None]
+LAST_DIR = [None]          # where the last picker was, so the next one starts there
 GUI = None
 
 
@@ -91,25 +93,17 @@ def _record_sources(paths):
 def choose_folder_dialog(start):
     if SELFTEST:
         return os.path.join(os.environ.get("HOME", "/tmp"), "selftest-picked")
-    dlg = QFileDialog(_VIEW[0], "Choose where to save the cleaned files (the new-folder button makes one)")
-    dlg.setFileMode(QFileDialog.FileMode.Directory)
-    dlg.setOption(QFileDialog.Option.ShowDirsOnly, True)
-    dlg.setOption(QFileDialog.Option.DontUseNativeDialog, True)   # Qt's own dialog: always above the app window, has "Create New Folder"
-    dlg.setWindowFlag(Qt.WindowType.WindowStaysOnTopHint, True)
-    d = start or os.path.expanduser("~")
-    while d and not os.path.isdir(d):
-        d = os.path.dirname(d)
-    dlg.setDirectory(d or os.path.expanduser("~"))
-    dlg.resize(780, 500)
-    dlg.show()
-    dlg.raise_()
-    dlg.activateWindow()
-    if not dlg.exec():
-        return None
-    return dlg.selectedFiles()[0]
+    dlg = qt_theme.styled_filedialog(_VIEW[0], "choose where to save the cleaned files (the new-folder button makes one)", start, "dir")
+    qt_theme.show_front(dlg)
+    return dlg.selectedFiles()[0] if dlg.exec() else None
 
 
 def native_route(route, p):
+    if route == "/native/theme":
+        name = str(p.get("theme", "kvm"))
+        if name in qt_theme.PALETTES:
+            run_on_gui(lambda: QApplication.instance().setStyleSheet(qt_theme.qss(name)))   # every Qt window opened from now on matches the page
+        return {"ok": True}
     if route == "/native/sources":
         return {"paths": list(SOURCE_PATHS)}
     if route == "/native/output_default":
@@ -219,7 +213,22 @@ class Page(QWebEnginePage):
         return nav_type != QWebEnginePage.NavigationType.NavigationTypeLinkClicked  # no link-outs; network is blocked anyway
 
     def chooseFiles(self, mode, old, accepted):
-        res = super().chooseFiles(mode, old, accepted)   # keep the normal picker; just remember the real paths it returned
+        FS = QWebEnginePage.FileSelectionMode
+        if SELFTEST or mode == FS.FileSelectSave or os.environ.get("LAUNDROMAT_SYSTEM_PICKER") == "1":
+            res = list(super().chooseFiles(mode, old, accepted)) if not SELFTEST else []   # the system picker, only if asked for
+        else:
+            if mode == FS.FileSelectUploadFolder:
+                dlg = qt_theme.styled_filedialog(self.win, "choose a folder of photos", LAST_DIR[0], "dir")
+            else:
+                photos = any("image" in a for a in accepted)
+                filters = (["Photos (*.jpg *.jpeg *.jpe *.png *.webp *.tif *.tiff *.gif *.bmp *.heic *.heif *.avif)", "All files (*)"]
+                           if photos else ["All files (*)"])
+                dlg = qt_theme.styled_filedialog(self.win, "choose photos" if photos else "open files", LAST_DIR[0],
+                                                 "files" if mode == FS.FileSelectOpenMultiple else "file", filters)
+            qt_theme.show_front(dlg)
+            res = dlg.selectedFiles() if dlg.exec() else []
+        if res:
+            LAST_DIR[0] = res[0] if os.path.isdir(res[0]) else os.path.dirname(res[0])
         _record_sources(list(res))
         return res
 
@@ -227,10 +236,10 @@ class Page(QWebEnginePage):
         return None
 
     def javaScriptConfirm(self, origin, msg):
-        return QMessageBox.question(self.win, "Laundromat", msg) == QMessageBox.StandardButton.Yes
+        return QMessageBox.question(self.win, qt_theme.title("laundromat"), msg) == QMessageBox.StandardButton.Yes
 
     def javaScriptAlert(self, origin, msg):
-        QMessageBox.information(self.win, "Laundromat", msg)
+        QMessageBox.information(self.win, qt_theme.title("laundromat"), msg)
 
     def javaScriptConsoleMessage(self, level, message, line, source):
         if SELFTEST:
@@ -269,6 +278,7 @@ def main():
     global GUI
     app.setApplicationName("Laundromat")
     GUI = GuiCall()
+    app.setStyleSheet(qt_theme.qss("kvm"))
     app.setDesktopFileName("laundromat")
     trace("QApplication created")
     try:
@@ -280,7 +290,7 @@ def main():
         if SELFTEST:
             print("SELFTEST FAIL:", e)
             return 2
-        QMessageBox.critical(None, "Laundromat", str(e))
+        QMessageBox.critical(None, qt_theme.title("laundromat"), str(e))
         return 2
 
     data_dir = os.path.join(QStandardPaths.writableLocation(QStandardPaths.StandardLocation.GenericDataLocation), "laundromat")
@@ -329,18 +339,12 @@ def main():
         if BATCH["on"] and BATCH["dir"]:
             path = unique_path(BATCH["dir"], name)
         else:
-            # Qt's own (non-native) dialog, parented to the app window and kept on top. The system portal dialog used before could
-            # open BEHIND the app window, so saving looked like it did nothing.
-            dlg = QFileDialog(view, "Save cleaned file")
-            dlg.setAcceptMode(QFileDialog.AcceptMode.AcceptSave)
-            dlg.setOption(QFileDialog.Option.DontUseNativeDialog, True)
-            dlg.setWindowFlag(Qt.WindowType.WindowStaysOnTopHint, True)
-            dlg.setDirectory(BATCH["dir"] or QStandardPaths.writableLocation(QStandardPaths.StandardLocation.DownloadLocation))
+            # Qt's own (non-native) dialog, themed like the page and always above the app window. The system portal dialog used before
+            # could open BEHIND the app window, so saving looked like it did nothing.
+            dlg = qt_theme.styled_filedialog(view, "save cleaned file", BATCH["dir"] or LAST_DIR[0] or QStandardPaths.writableLocation(
+                QStandardPaths.StandardLocation.DownloadLocation), "save")
             dlg.selectFile(name)
-            dlg.resize(780, 500)
-            dlg.show()
-            dlg.raise_()
-            dlg.activateWindow()
+            qt_theme.show_front(dlg)
             if not dlg.exec():
                 d.cancel()
                 return
@@ -391,7 +395,7 @@ def main():
                 print("SELFTEST FAIL:", core.READY_ERR)
                 app.exit(2)
             else:
-                QMessageBox.critical(view, "Laundromat", core.READY_ERR)
+                QMessageBox.critical(view, qt_theme.title("laundromat"), core.READY_ERR)
                 app.exit(2)
     ready_timer.timeout.connect(poll_ready)
     ready_timer.start(150)
@@ -607,7 +611,15 @@ def main():
                       "(banner=%s, top diff=%.1fpx, height diff=%.1fpx)" % (d["banner"], abs(d["ta"] - d["live"]), abs(d["h1"] - d["h2"])))
                 state["good"] = state["good"] and aligned and d["banner"] == "block"
                 page.runJavaScript("window.__forceFlag=null;preview(true);0")
-                QTimer.singleShot(600, next_stage)
+
+                def check_theme():
+                    navy = "#1a1d2d" in app.styleSheet()
+                    print("Qt dialogs follow the page theme (navy applied):", "yes" if navy else "NO")
+                    state["good"] = state["good"] and navy
+                    page.runJavaScript("setTheme('kvm');0")
+                    QTimer.singleShot(600, next_stage)
+                page.runJavaScript("setTheme('navy');0")
+                QTimer.singleShot(1200, check_theme)
             QTimer.singleShot(1800, lambda: page.runJavaScript(measure, cb2))
 
         def check():

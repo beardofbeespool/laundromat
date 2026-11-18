@@ -23,7 +23,7 @@ echo "== python packages (into the AppDir only)"
 "$PY" -m pip list --disable-pip-version-check 2>/dev/null | grep -iE "pyqt6|pillow|opencv|numpy" | sed 's/^/   /'
 
 echo "== app files"
-for f in core.py api.py strip.py outdir.py extra_rules.py app.py laundromat.py laundromat.html; do cp "$R/$f" "$A/usr/share/laundromat/"; done
+for f in core.py api.py strip.py outdir.py qt_theme.py extra_rules.py app.py laundromat.py laundromat.html; do cp "$R/$f" "$A/usr/share/laundromat/"; done
 mkdir -p "$A/usr/share/laundromat/models" && cp "$R"/models/* "$A/usr/share/laundromat/models/"   # YuNet face model + pinned SHA256SUMS
 
 echo "== tesseract + english data (copied from this machine)"
