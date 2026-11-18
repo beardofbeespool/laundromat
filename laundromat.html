@@ -1,0 +1,431 @@
+<!doctype html>
+<html lang="en" data-theme="kvm">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Laundromat</title>
+<script>try{document.documentElement.dataset.theme=localStorage.getItem("theme")||"kvm"}catch(e){}</script>
+<style>
+/* ===== themes (btop-inspired). Add a block + an entry in THEMES in the script to make another. ===== */
+html[data-theme="kvm"]{--bg:#000;--fg:#d9d9d9;--dim:#767676;--b0:#9a9a9a;--b-dirty:#9a9a9a;--b-clean:#8aa561;--b-stats:#9170d6;--b-win:#d0806f;--b-act:#5fa8b8;--b-con:#767676;--acc:#f2f2f2;--hot:#ff6b6b;--sel-bg:#d0806f;--sel-fg:#000;--g1:#35c07a;--g2:#8bd04a;--g3:#e2d24a;--g4:#f0a03a;--g5:#ef5350;--ph-bg:#e8a33d;--ph-fg:#111;--blk-bg:#d9534f;--r:9px;--scan:0;--glow:none}
+html[data-theme="navy"]{--bg:#1a1d2d;--fg:#c9cee6;--dim:#656b91;--b0:#cfd3e8;--b-dirty:#cfd3e8;--b-clean:#cfd3e8;--b-stats:#cfd3e8;--b-win:#cfd3e8;--b-act:#cfd3e8;--b-con:#656b91;--acc:#dfe3f7;--hot:#7d8fe0;--sel-bg:#ff5fa2;--sel-fg:#1a1d2d;--g1:#6ee7a8;--g2:#8fe3c4;--g3:#a9a4f2;--g4:#d98bd8;--g5:#ff6fa8;--ph-bg:#a9a4f2;--ph-fg:#14162a;--blk-bg:#ff5fa2;--r:11px;--scan:0;--glow:none}
+html[data-theme="phosphor"]{--bg:#030905;--fg:#b6f5c8;--dim:#3d7a54;--b0:#2c8a55;--b-dirty:#2c8a55;--b-clean:#3fdc7a;--b-stats:#2c8a55;--b-win:#2c8a55;--b-act:#2c8a55;--b-con:#256b44;--acc:#5dff9a;--hot:#e6ff6b;--sel-bg:#5dff9a;--sel-fg:#04140a;--g1:#1fb6a8;--g2:#3fdc6e;--g3:#d7e04a;--g4:#f0a53a;--g5:#f0535a;--ph-bg:#d7e04a;--ph-fg:#031007;--blk-bg:#f0535a;--r:0px;--scan:.16;--glow:0 0 6px color-mix(in srgb,var(--acc) 55%,transparent)}
+html[data-theme="amber"]{--bg:#0a0600;--fg:#ffcf7a;--dim:#8a6a2c;--b0:#8a6420;--b-dirty:#8a6420;--b-clean:#ffb000;--b-stats:#8a6420;--b-win:#8a6420;--b-act:#8a6420;--b-con:#6b4d18;--acc:#ffb000;--hot:#ffe08a;--sel-bg:#ffb000;--sel-fg:#120a00;--g1:#ffd36b;--g2:#ffc247;--g3:#ffb000;--g4:#ff8a1f;--g5:#ff4d2e;--ph-bg:#ffb000;--ph-fg:#120a00;--blk-bg:#ff4d2e;--r:0px;--scan:.18;--glow:0 0 6px color-mix(in srgb,var(--acc) 50%,transparent)}
+
+*{box-sizing:border-box;scrollbar-width:thin;scrollbar-color:color-mix(in srgb,var(--dim) 70%,transparent) transparent}
+::-webkit-scrollbar{width:9px;height:9px}::-webkit-scrollbar-thumb{background:color-mix(in srgb,var(--dim) 70%,transparent);border-radius:5px}::-webkit-scrollbar-track,::-webkit-scrollbar-corner{background:transparent}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--fg);font:13px/1.45 "JetBrains Mono","Fira Code","Cascadia Code","DejaVu Sans Mono",ui-monospace,Menlo,monospace;overflow:hidden;text-shadow:var(--glow)}
+body::after{content:"";position:fixed;inset:0;pointer-events:none;background:repeating-linear-gradient(0deg,rgba(0,0,0,var(--scan)) 0 1px,transparent 1px 3px);z-index:50}
+@media (prefers-reduced-motion:reduce){body::after{display:none}.cur{animation:none!important}}
+#app{display:grid;grid-template-rows:auto minmax(0,1fr) auto;height:100vh;gap:14px;padding:16px 12px 8px}
+#mid{display:grid;grid-template-columns:minmax(0,1fr) 300px;gap:14px;min-height:0}
+#left{display:grid;grid-template-rows:minmax(0,1fr) 138px;gap:14px;min-height:0}
+#side{display:flex;flex-direction:column;gap:14px;min-height:0}
+@media (max-width:900px){#mid{grid-template-columns:1fr;overflow:auto}#side{flex-direction:row;flex-wrap:wrap}body{overflow:auto}#app{height:auto}}
+
+/* ===== panels: btop-style titled borders ===== */
+.panel{position:relative;border:1px solid var(--bc,var(--b0));border-radius:var(--r);min-height:0;display:flex;flex-direction:column}
+.panel>.t{position:absolute;top:-.78em;left:14px;background:var(--bg);padding:0 .25em;color:var(--acc);white-space:nowrap;line-height:1.2;z-index:2}
+.panel>.t.r{left:auto;right:14px}
+.t i{font-style:normal;color:var(--bc,var(--b0))}
+.t sup{font-size:.7em;color:var(--dim);vertical-align:.45em}
+.hk{color:var(--hot);font-weight:700}
+.p-dirty{--bc:var(--b-dirty)}.p-clean{--bc:var(--b-clean)}.p-stats{--bc:var(--b-stats)}.p-win{--bc:var(--b-win)}.p-act{--bc:var(--b-act)}.p-con{--bc:var(--b-con)}
+.body{padding:12px 12px 8px;overflow:auto;min-height:0;flex:1}
+
+/* top banner */
+#top{--bc:var(--b0);flex-direction:row;align-items:stretch;gap:16px;padding:14px 16px 10px;justify-content:space-between}
+#logo{margin:0;font:inherit;line-height:1.05;font-weight:700;background:linear-gradient(90deg,var(--g1),var(--g3),var(--g5));-webkit-background-clip:text;background-clip:text;color:transparent;text-shadow:none;white-space:pre}
+#tag{color:var(--dim);margin-top:6px}
+#tag b{color:var(--fg);font-weight:400}
+#topr{text-align:right;display:flex;flex-direction:column;justify-content:space-between;align-items:flex-end}
+#spark{white-space:pre;font-size:16px;line-height:1;letter-spacing:0}
+#clock{font-size:15px;color:var(--acc)}
+.dot{display:inline-block;width:.7em;text-align:center}
+.ok{color:var(--g1)}.bad{color:var(--g5)}
+
+/* panes */
+#split{display:grid;grid-template-columns:var(--lw,1fr) 14px minmax(0,1fr);min-height:0}
+#vsplit{cursor:col-resize;touch-action:none;background:linear-gradient(var(--dim),var(--dim)) center/2px 100% no-repeat;opacity:.5;margin:6px 0}
+#vsplit:hover{opacity:1;background:linear-gradient(var(--acc),var(--acc)) center/3px 100% no-repeat}
+#ta,#live{flex:1;min-height:0;border:0;background:transparent;color:var(--fg);font:inherit;padding:14px 12px 10px;white-space:pre-wrap;overflow:auto;outline:none;resize:none;text-shadow:inherit;border-radius:inherit;tab-size:4}
+#split.sync #ta,#split.sync #live{white-space:pre;overflow:scroll}
+#ta::placeholder{color:var(--dim)}
+#live{word-break:normal}
+.ph{background:var(--ph-bg);color:var(--ph-fg);border-radius:3px;padding:0 2px;text-shadow:none}
+.blk{background:var(--blk-bg);color:#fff;border-radius:3px;padding:0 2px;text-shadow:none}
+.held{background:#b02a37;color:#fff;font-weight:700;border-radius:3px;padding:0 2px;text-shadow:none}
+.t label{cursor:pointer;color:var(--dim)}.t input{accent-color:var(--acc);vertical-align:-2px}
+
+/* console */
+#console{margin:0;padding:12px 12px 6px;overflow:auto;flex:1;font:inherit;color:var(--dim);white-space:pre-wrap}
+#console .ts{color:var(--dim)}#console .m{color:var(--fg)}#console .g{color:var(--g1)}#console .w{color:var(--g4)}#console .e{color:var(--g5)}
+.cur{display:inline-block;width:.6em;height:1.05em;background:var(--acc);vertical-align:-.2em;animation:blink 1s steps(1) infinite}
+@keyframes blink{50%{opacity:0}}
+
+/* stats */
+.row{display:flex;justify-content:space-between;gap:8px;white-space:nowrap}
+.row .k{color:var(--dim)}.row .v{color:var(--acc)}
+.meter{display:block;letter-spacing:.02em;margin:1px 0 6px}
+.meter span{display:inline-block}
+.mfill1{color:var(--g1)}.mfill2{color:var(--g2)}.mfill3{color:var(--g3)}.mfill4{color:var(--g4)}.mfill5{color:var(--g5)}.mempty{color:color-mix(in srgb,var(--dim) 45%,transparent)}
+hr{border:0;border-top:1px dashed color-mix(in srgb,var(--dim) 60%,transparent);margin:8px 0}
+
+/* windows list + actions */
+.item{display:flex;justify-content:space-between;gap:6px;padding:0 6px;border-radius:3px;cursor:pointer;white-space:nowrap}
+.item:hover{background:color-mix(in srgb,var(--sel-bg) 35%,transparent)}
+.item.sel{background:var(--sel-bg);color:var(--sel-fg);text-shadow:none}
+.item .x{opacity:.6}.item .x:hover{opacity:1}
+.act{display:flex;width:100%;text-align:left;background:none;border:0;border-radius:3px;color:var(--fg);font:inherit;padding:0 6px;cursor:pointer;text-shadow:inherit}
+.act:hover{background:var(--sel-bg);color:var(--sel-fg);text-shadow:none}.act:hover .hk{color:var(--sel-fg)}
+.act .hk{margin-right:.7em}
+
+/* footer */
+#foot{display:flex;flex-wrap:wrap;gap:4px 16px;color:var(--dim);padding:0 4px;font-size:12px}
+#foot b{color:var(--hot);font-weight:700}
+
+/* overlays */
+#drop{position:fixed;inset:12px;z-index:60;display:none;align-items:center;justify-content:center;border:2px dashed var(--acc);border-radius:var(--r);background:color-mix(in srgb,var(--bg) 88%,transparent);color:var(--acc);font-size:22px;letter-spacing:.2em}
+dialog{background:var(--bg);color:var(--fg);border:1px solid var(--b0);border-radius:var(--r);padding:16px;font:inherit;max-width:min(94vw,1250px);text-shadow:var(--glow)}
+dialog::backdrop{background:rgba(0,0,0,.65)}
+dialog h3{margin:0 0 8px;font-size:13px;color:var(--acc);font-weight:700}
+dialog textarea{width:min(80vw,520px);height:220px;background:transparent;color:var(--fg);border:1px solid var(--dim);border-radius:6px;font:inherit;padding:8px;outline:none}
+.btn{background:none;border:1px solid var(--b0);color:var(--fg);font:inherit;padding:3px 12px;border-radius:6px;cursor:pointer}
+.btn:hover{background:var(--sel-bg);color:var(--sel-fg);border-color:var(--sel-bg)}
+.btn:disabled{opacity:.35;cursor:not-allowed}.btn:disabled:hover{background:none;color:var(--fg)}
+#imgwrap{max-height:62vh;overflow:auto;border:1px solid var(--dim);border-radius:6px;display:inline-block;max-width:100%}
+#cv{display:block;cursor:crosshair;max-width:100%}
+.warn{color:var(--g4);margin:4px 0}
+.drow{display:flex;gap:10px;align-items:center;margin-top:10px;flex-wrap:wrap}
+</style>
+</head>
+<body>
+<div id="app">
+
+  <section class="panel" id="top">
+    <div class="t"><i>┤</i><sup>0</sup><span class="hk">l</span>aundromat <span style="color:var(--dim)">v__VERSION__</span><i>├</i></div>
+    <div class="t r"><i>┤</i><span id="st-eng">engine <span class="dot bad">●</span></span> <span id="st-ocr">ocr <span class="dot bad">●</span></span> <span id="st-net">local-only <span class="dot ok">●</span></span><i>├</i></div>
+    <div>
+      <pre id="logo">╦  ╔═╗╦ ╦╔╗╔╔╦╗╦═╗╔═╗╔╦╗╔═╗╔╦╗
+║  ╠═╣║ ║║║║ ║║╠╦╝║ ║║║║╠═╣ ║
+╩═╝╩ ╩╚═╝╝╚╝═╩╝╩╚═╚═╝╩ ╩╩ ╩ ╩ </pre>
+      <div id="tag">wash your data <b>::</b> dirty in, clean out <b>::</b> <span id="prompt">no quarters required</span><span class="cur"></span></div>
+    </div>
+    <div id="topr"><div id="spark"></div><div id="clock"></div></div>
+  </section>
+
+  <div id="mid">
+    <div id="left">
+      <div id="split" class="sync">
+        <section class="panel p-dirty">
+          <div class="t"><i>┤</i><sup>1</sup><span class="hk">d</span>irty <span style="color:var(--dim)">· stays in this browser</span><i>├</i></div>
+          <div class="t r"><i>┤</i><label><input type="checkbox" id="sync" checked> sync scroll</label><i>├</i></div>
+          <textarea id="ta" spellcheck="false" wrap="off" placeholder="paste, type or drop files here..."></textarea>
+        </section>
+        <div id="vsplit" title="drag to resize · double-click to reset"></div>
+        <section class="panel p-clean">
+          <div class="t"><i>┤</i><sup>2</sup><span class="hk">c</span>lean <span id="livestat" style="color:var(--dim)"></span><i>├</i></div>
+          <div id="live"></div>
+        </section>
+      </div>
+      <section class="panel p-con">
+        <div class="t"><i>┤</i><sup>5</sup>con<span class="hk">s</span>ole<i>├</i></div>
+        <pre id="console"></pre>
+      </section>
+    </div>
+
+    <div id="side">
+      <section class="panel p-stats">
+        <div class="t"><i>┤</i><sup>3</sup>s<span class="hk">t</span>ats<i>├</i></div>
+        <div class="body" id="stats"></div>
+      </section>
+      <section class="panel p-win" style="flex:1">
+        <div class="t"><i>┤</i><sup>4</sup><span class="hk">w</span>indows<i>├</i></div>
+        <div class="body" id="wins"></div>
+      </section>
+      <section class="panel p-act">
+        <div class="t"><i>┤</i><span class="hk">a</span>ctions<i>├</i></div>
+        <div class="body" style="padding:12px 6px 8px;flex:none">
+          <button class="act" id="b-bl"><span class="hk">b</span>blacklist selection</button>
+          <button class="act" id="b-terms"><span class="hk">e</span>add terms…</button>
+          <button class="act" id="b-allow"><span class="hk">a</span>allow (session)</button>
+          <button class="act" id="b-block"><span class="hk">k</span>block (session)</button>
+          <button class="act" id="b-reset"><span class="hk">r</span>reset session lists</button>
+          <hr>
+          <button class="act" id="b-copy"><span class="hk">y</span>copy clean text</button>
+          <button class="act" id="b-dl"><span class="hk">d</span>download clean</button>
+          <button class="act" id="b-open"><span class="hk">o</span>open files…</button>
+          <button class="act" id="b-img"><span class="hk">i</span>wash an image…</button>
+          <button class="act" id="b-new"><span class="hk">n</span>new window</button>
+          <button class="act" id="b-clear"><span class="hk">x</span>clear window</button>
+          <hr>
+          <button class="act" id="b-demo"><span class="hk">m</span>load demo (fake data)</button>
+          <button class="act" id="b-theme"><span class="hk">h</span>theme:&nbsp;<span id="themename"></span></button>
+        </div>
+      </section>
+    </div>
+  </div>
+
+  <div id="foot"><span><b>alt</b>+letter = action</span><span><b>enter</b> in a dialog = ok</span><span>drop files anywhere to wash</span><span>nothing leaves this machine</span></div>
+</div>
+
+<div id="drop">▼ DROP FILES TO WASH ▼</div>
+<input type="file" id="fi" multiple hidden>
+<input type="file" id="fimg" accept="image/*" multiple hidden>
+
+<dialog id="termdlg"><form method="dialog">
+  <h3>add terms to the blacklist</h3>
+  <div style="color:var(--dim);margin-bottom:8px">one word or phrase per line (up to 3 words, at least 3 characters).<br>only salted hashes are stored by the shared engine. they can't be listed or read back.</div>
+  <textarea id="termbox" spellcheck="false"></textarea>
+  <div class="drow"><button class="btn" value="ok" id="termok">add</button><button class="btn" value="cancel">cancel</button></div>
+</form></dialog>
+
+<dialog id="imgdlg">
+  <h3>spin cycle · <span id="imgname"></span></h3>
+  <div id="imgwarn"></div>
+  <div id="imgwrap"><canvas id="cv"></canvas></div>
+  <div class="drow">
+    <label><input type="checkbox" id="imgack"> i reviewed this image; nothing identifying remains</label>
+    <button class="btn" id="imgundo">undo box</button>
+    <button class="btn" id="imgdl" disabled>download png</button>
+    <button class="btn" id="imgskip">skip</button>
+    <span style="color:var(--dim)">drag on the image to add black boxes</span>
+  </div>
+</dialog>
+
+<script>
+window.addEventListener("error",e=>{try{log("UI error: "+e.message,"e")}catch(_){}});
+const TOKEN="__TOKEN__", $=id=>document.getElementById(id);
+const THEMES=["kvm","navy","phosphor","amber"];
+function lsGet(k,d){try{const v=localStorage.getItem(k);return v===null?d:v}catch(e){return d}}
+function lsSet(k,v){try{localStorage.setItem(k,v)}catch(e){}}
+function esc(s){return s.replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]))}
+let BLOCKED="BLOCKED";
+function ph(html){
+  html=html.replace(/\[output withheld:[^\]]*\]/g,m=>'<span class="held">'+m+'</span>');
+  return html.replace(/&lt;([A-Z][A-Z0-9_]*)&gt;/g,(m,n)=>'<span class="'+(n===BLOCKED?"blk":"ph")+'">'+m+'</span>');
+}
+/* Transport: native window (QWebChannel bridge, no HTTP, no port) or browser (fetch to the local server). */
+const pending={};
+window.__onResult=(id,json)=>{const p=pending[id];if(!p)return;delete pending[id];let j;
+  try{j=JSON.parse(json)}catch(e){p[1](new Error("bad response"));return}
+  j.error?p[1](new Error(j.error)):p[0](j)};
+async function api(path,body){
+  if(window.__NATIVE__){
+    const b=await window.__bridgePromise;
+    return new Promise((res,rej)=>{const id=Math.random().toString(36).slice(2);pending[id]=[res,rej];
+      b.call(id,path,JSON.stringify(body===undefined?{}:body))});
+  }
+  const r=await fetch(path,{method:body===undefined?"GET":"POST",headers:{"X-Laundromat-Token":TOKEN,"Content-Type":"application/json"},body:body===undefined?undefined:JSON.stringify(body)});
+  const j=await r.json().catch(()=>({error:"bad response"}));
+  if(!r.ok||j.error)throw new Error(j.error||("HTTP "+r.status));
+  return j;
+}
+
+/* ---------- console ---------- */
+const pad=n=>String(n).padStart(2,"0");
+function stamp(){const d=new Date();return pad(d.getHours())+":"+pad(d.getMinutes())+":"+pad(d.getSeconds())}
+function log(msg,cls){
+  const c=$("console"),line=document.createElement("div");
+  line.innerHTML='<span class="ts">['+stamp()+']</span> <span class="'+(cls||"m")+'">'+esc(msg)+'</span>';
+  c.appendChild(line);while(c.children.length>300)c.removeChild(c.firstChild);c.scrollTop=1e9;
+}
+const SPIN=["⠋","⠙","⠹","⠸","⠼","⠴","⠦","⠧","⠇","⠏"];let spinT=null;
+function busy(msg){const line=document.createElement("div");$("console").appendChild(line);let i=0;
+  spinT=setInterval(()=>{line.innerHTML='<span class="g">'+SPIN[i++%SPIN.length]+'</span> <span class="m">'+esc(msg)+'</span>';$("console").scrollTop=1e9},90);
+  return ()=>{clearInterval(spinT);line.remove()}}
+
+/* ---------- themes ---------- */
+function setTheme(t){document.documentElement.dataset.theme=t;lsSet("theme",t);$("themename").textContent=t}
+$("b-theme").onclick=()=>{const i=THEMES.indexOf(document.documentElement.dataset.theme);setTheme(THEMES[(i+1)%THEMES.length]);log("theme -> "+document.documentElement.dataset.theme)};
+setTheme(document.documentElement.dataset.theme||"kvm");
+
+/* ---------- clock + sparkline ---------- */
+setInterval(()=>{$("clock").textContent=stamp()},1000);$("clock").textContent=stamp();
+const hist=[];const BARS="▁▂▃▄▅▆▇█";
+function pushSpark(v){hist.push(v);while(hist.length>56)hist.shift();
+  const mx=Math.max(4,...hist);let h="";
+  for(let i=0;i<56;i++){const x=hist[i-(56-hist.length)];
+    if(x===undefined){h+='<span class="mempty">▁</span>';continue}
+    const lv=Math.min(7,Math.round(x/mx*7)),c=1+Math.min(4,Math.floor(lv*5/8));
+    h+='<span class="mfill'+c+'">'+BARS[lv]+'</span>'}
+  $("spark").innerHTML=h}
+pushSpark(0);
+
+/* ---------- stats ---------- */
+function meter(p,w){w=w||22;const n=Math.round(Math.max(0,Math.min(100,p))/100*w);let h='<span class="meter">';
+  for(let i=0;i<w;i++){h+=i<n?'<span class="mfill'+(1+Math.min(4,Math.floor(i*5/w)))+'">■</span>':'<span class="mempty">■</span>'}return h+"</span>"}
+let S={blacklist:0,session_blocks:0,session_allows:0},last={red:0,sec:0,bl:0,lines:0,chars:0,withheld:false};
+function renderStats(){
+  const dirt=last.lines?Math.min(100,Math.round(100*last.red/Math.max(1,last.lines))):0;
+  $("stats").innerHTML=
+   '<div class="row"><span class="k">dirt level</span><span class="v">'+dirt+'%</span></div>'+meter(dirt)+
+   '<div class="row"><span class="k">redactions</span><span class="v">'+last.red+'</span></div>'+
+   '<div class="row"><span class="k">secrets</span><span class="v">'+last.sec+'</span></div>'+
+   '<div class="row"><span class="k">blacklist hits</span><span class="v">'+last.bl+'</span></div>'+
+   '<hr><div class="row"><span class="k">lines</span><span class="v">'+last.lines+'</span></div>'+
+   '<div class="row"><span class="k">chars</span><span class="v">'+last.chars+'</span></div>'+
+   '<hr><div class="row"><span class="k">blacklisted terms</span><span class="v">'+S.blacklist+'</span></div>'+
+   '<div class="row"><span class="k">session blocks</span><span class="v">'+S.session_blocks+'</span></div>'+
+   '<div class="row"><span class="k">session allows</span><span class="v">'+S.session_allows+'</span></div>'+
+   (last.withheld?'<hr><div class="row"><span class="bad">WITHHELD</span><span class="bad">not safe</span></div>':'');
+}
+async function status(){
+  try{const s=await api("/api/status");S=s;BLOCKED=(s.blocked_token||"").replace(/[<>]/g,"")||"BLOCKED";
+    $("st-eng").innerHTML='engine <span class="dot '+(s.engine?"ok":"bad")+'">●</span>';
+    $("st-ocr").innerHTML='ocr <span class="dot '+(s.ocr?"ok":"bad")+'">●</span>';
+    $("st-net").innerHTML=(s.bind==="native"?"native · no port":s.bind.startsWith("127.")||s.bind.startsWith("localhost")?"local-only":"lan "+(s.auth?"(auth)":"(NO AUTH)"))+' <span class="dot ok">●</span>';
+  }catch(e){log("server unreachable: "+e.message,"e")}
+  renderStats();
+}
+
+/* ---------- windows (tabs) ---------- */
+let wins=[{name:"scratch",text:""}],cur=0;
+function saveCur(){wins[cur].text=$("ta").value}
+function renderWins(){
+  const w=$("wins");w.innerHTML="";
+  wins.forEach((x,i)=>{const d=document.createElement("div");d.className="item"+(i===cur?" sel":"");
+    d.innerHTML='<span>'+i+':'+esc(x.name)+(i===cur?"*":"")+'</span>'+(wins.length>1?'<span class="x">✕</span>':"");
+    d.onclick=e=>{if(e.target.classList.contains("x")){closeWin(i);return}switchWin(i)};w.appendChild(d)});
+}
+function switchWin(i){saveCur();cur=i;$("ta").value=wins[i].text;renderWins();preview(true)}
+function newWin(name,text){saveCur();wins.push({name:name||"scratch-"+wins.length,text:text||""});cur=wins.length-1;$("ta").value=wins[cur].text;renderWins();preview(true)}
+function closeWin(i){saveCur();wins.splice(i,1);if(i<cur)cur--;if(cur>=wins.length)cur=wins.length-1;$("ta").value=wins[cur].text;renderWins();preview(true)}
+
+/* ---------- live preview ---------- */
+let timer=null,seq=0,lastOut="";
+function preview(now){
+  clearTimeout(timer);
+  timer=setTimeout(async()=>{
+    const my=++seq,t=$("ta").value;
+    if(!t.trim()){$("live").textContent="";$("livestat").textContent="";lastOut="";last={red:0,sec:0,bl:0,lines:0,chars:0,withheld:false};renderStats();return}
+    try{const r=await api("/api/preview",{text:t});if(my!==seq)return;
+      lastOut=r.text;last={red:r.redactions,sec:r.secret_hits,bl:r.blacklist_hits,lines:t.split("\n").length,chars:t.length,withheld:r.withheld};
+      $("live").innerHTML=ph(esc(r.text));
+      $("livestat").textContent=r.withheld?"· WITHHELD: "+r.why:"· "+r.redactions+" redactions";
+      pushSpark(r.redactions);renderStats();
+    }catch(e){if(my===seq){last.withheld=true;$("live").textContent="engine error: "+e.message+" (output blocked)";renderStats()}}
+  },now?0:250);
+}
+$("ta").addEventListener("input",()=>{saveCur();preview(false)});
+
+/* ---------- sync scroll + resizable divider ---------- */
+function link(a,b){a.addEventListener("scroll",()=>{if(!$("sync").checked)return;
+  if(b.scrollTop!==a.scrollTop)b.scrollTop=a.scrollTop;if(b.scrollLeft!==a.scrollLeft)b.scrollLeft=a.scrollLeft})}
+link($("ta"),$("live"));link($("live"),$("ta"));
+function applySync(){const on=$("sync").checked;$("split").classList.toggle("sync",on);$("ta").setAttribute("wrap",on?"off":"soft");lsSet("sync",on?"1":"0")}
+$("sync").checked=lsGet("sync","1")==="1";$("sync").onchange=applySync;applySync();
+(function(){const sp=$("split"),dv=$("vsplit");let drag=false;const sv=lsGet("lw","");if(sv)sp.style.setProperty("--lw",sv);
+  dv.onpointerdown=e=>{drag=true;dv.setPointerCapture(e.pointerId)};
+  dv.onpointermove=e=>{if(!drag)return;const r=sp.getBoundingClientRect();sp.style.setProperty("--lw",Math.max(160,Math.min(r.width-174,e.clientX-r.left-7))+"px")};
+  dv.onpointerup=()=>{drag=false;lsSet("lw",sp.style.getPropertyValue("--lw"))};
+  dv.ondblclick=()=>{sp.style.removeProperty("--lw");lsSet("lw","")}})();
+
+/* ---------- knowledge-base actions (mirror pii-cleanse) ---------- */
+function sel(){const t=$("ta");return t.value.substring(t.selectionStart,t.selectionEnd)}
+async function addTerms(terms){
+  terms=terms.filter(t=>t.trim());if(!terms.length){log("select a word or phrase in the dirty pane first","w");return false}
+  try{const r=await api("/api/blacklist/add",{terms});log("blacklist: added "+r.added+", already present "+r.exists+", rejected "+r.rejected+" (salted hashes only)","g");await status();return true}
+  catch(e){log(e.message,"e");return false}}
+async function actBlacklist(){const s=sel().replace(/ /g,"\n").trim();if(!s){log("select a word or phrase in the dirty pane first","w");return}
+  if(!confirm("Block this from now on?\n\n    "+s.replace(/\n/g," ")+"\n\nOnly a salted hash is stored. It can't be read back later."))return;
+  if(await addTerms([s]))preview(true)}
+async function actAllow(){const s=sel().trim();if(!s||/\s/.test(s)){log("select text on one line, no spaces","w");return}
+  try{const r=await api("/api/allow",{term:s});log("allowed this session: "+r.allowed+" item(s) — NOT redacted until reset","w");await status();preview(true)}catch(e){log(e.message,"e")}}
+async function actBlock(){const s=sel().trim();if(!s){log("select a word or phrase in the dirty pane first","w");return}
+  try{const r=await api("/api/block",{term:s});log("blocked this session: "+r.blocked+" item(s) (memory only)","g");await status();preview(true)}catch(e){log(e.message,"e")}}
+async function actReset(){await api("/api/allow/reset",{});await api("/api/block/reset",{});log("session allow/block lists cleared","g");await status();preview(true)}
+for(const id of ["b-bl","b-allow","b-block"])$(id).onmousedown=e=>e.preventDefault();
+$("b-bl").onclick=actBlacklist;$("b-allow").onclick=actAllow;$("b-block").onclick=actBlock;$("b-reset").onclick=actReset;
+$("b-terms").onclick=()=>{$("termbox").value="";$("termdlg").showModal();$("termbox").focus()};
+$("termdlg").addEventListener("close",async()=>{if($("termdlg").returnValue!=="ok")return;
+  const lines=$("termbox").value.split("\n");$("termbox").value="";if(await addTerms(lines))preview(true)});
+
+/* ---------- output actions ---------- */
+function download(name,blob){const a=document.createElement("a");a.href=URL.createObjectURL(blob);a.download=name;document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},500)}
+function cleanName(n){const i=n.lastIndexOf(".");return i>0?n.slice(0,i)+".clean"+n.slice(i):n+".clean.txt"}
+async function actCopy(){if(last.withheld){log("withheld: output may still contain PII. nothing copied.","e");return}
+  try{await navigator.clipboard.writeText(lastOut);log("copied "+lastOut.length+" chars of clean text","g")}catch(e){log("clipboard blocked by browser","e")}}
+function actDownload(){if(last.withheld){log("withheld: nothing downloaded","e");return}if(!lastOut){log("nothing to download","w");return}
+  const n=wins[cur].name;download(cleanName(n.includes(".")?n:n+".txt"),new Blob([lastOut],{type:"text/plain"}));log("downloaded "+cleanName(n.includes(".")?n:n+".txt"),"g")}
+$("b-copy").onclick=actCopy;$("b-dl").onclick=actDownload;
+$("b-clear").onclick=()=>{$("ta").value="";saveCur();preview(true);log("window cleared")};
+$("b-new").onclick=()=>newWin();
+$("b-open").onclick=()=>$("fi").click();$("b-img").onclick=()=>$("fimg").click();
+$("fi").onchange=e=>{handleFiles([...e.target.files]);e.target.value=""};
+$("fimg").onchange=e=>{handleFiles([...e.target.files]);e.target.value=""};
+
+/* ---------- files: text -> windows, images -> spin cycle ---------- */
+const imgQueue=[];
+function handleFiles(list){
+  for(const f of list){
+    if(f.type.startsWith("image/")){imgQueue.push(f)}
+    else if(f.size>8e6){log(f.name+": too big for the browser view; use `laundromat wash` on the CLI","w")}
+    else{const r=new FileReader();r.onload=()=>{const t=String(r.result);
+        if(t.includes("\u0000")||t.includes("�")&&t.split("�").length>20){log(f.name+": not a text file, skipped","w");return}
+        if(wins.length===1&&!wins[0].text&&wins[0].name==="scratch"){wins[0]={name:f.name,text:t};cur=0;$("ta").value=t;renderWins();preview(true)}else newWin(f.name,t);
+        log("loaded "+f.name+" ("+t.length+" chars)")};r.readAsText(f)}
+  }
+  if(imgQueue.length&&!$("imgdlg").open)nextImage();
+}
+let curImg=null,boxes=[],imgEl=null;
+async function nextImage(){
+  const f=imgQueue.shift();if(!f)return;
+  const b64=await new Promise(res=>{const r=new FileReader();r.onload=()=>res(String(r.result).split(",")[1]);r.readAsDataURL(f)});
+  const done=busy("spin cycle: stripping metadata + OCR on "+f.name+" ...");
+  try{const r=await api("/api/image/prepare",{data:b64});done();curImg={id:r.id,name:f.name,w:r.w,h:r.h};boxes=[];
+    log("image "+f.name+": "+r.auto_boxes+" regions auto-redacted","g");
+    $("imgname").textContent=f.name;$("imgwarn").innerHTML=r.warn.map(w=>'<div class="warn">! '+esc(w)+'</div>').join("");
+    $("imgack").checked=false;$("imgdl").disabled=true;
+    imgEl=new Image();imgEl.onload=()=>{const cv=$("cv");cv.width=r.w;cv.height=r.h;drawImg();$("imgdlg").showModal()};imgEl.src="data:image/png;base64,"+r.b64;
+  }catch(e){done();log(f.name+": "+e.message,"e");nextImage()}
+}
+function drawImg(){const cv=$("cv"),c=cv.getContext("2d");c.drawImage(imgEl,0,0);c.fillStyle="#000";boxes.forEach(b=>c.fillRect(b[0],b[1],b[2],b[3]))}
+(function(){const cv=$("cv");let st=null;const pt=e=>{const r=cv.getBoundingClientRect();return[(e.clientX-r.left)*cv.width/r.width,(e.clientY-r.top)*cv.height/r.height]};
+  cv.onpointerdown=e=>{st=pt(e);cv.setPointerCapture(e.pointerId)};
+  cv.onpointermove=e=>{if(!st)return;drawImg();const p=pt(e),c=cv.getContext("2d");c.strokeStyle="#f33";c.lineWidth=Math.max(2,cv.width/500);c.strokeRect(st[0],st[1],p[0]-st[0],p[1]-st[1])};
+  cv.onpointerup=e=>{if(!st)return;const p=pt(e),x=Math.min(st[0],p[0]),y=Math.min(st[1],p[1]),w=Math.abs(p[0]-st[0]),h=Math.abs(p[1]-st[1]);st=null;if(w>3&&h>3)boxes.push([x,y,w,h]);drawImg()}})();
+$("imgundo").onclick=()=>{boxes.pop();drawImg()};
+$("imgack").onchange=()=>{$("imgdl").disabled=!$("imgack").checked};
+$("imgdl").onclick=async()=>{
+  try{const r=await api("/api/image/finish",{id:curImg.id,boxes,ack:$("imgack").checked});
+    const bin=atob(r.b64),u=new Uint8Array(bin.length);for(let i=0;i<bin.length;i++)u[i]=bin.charCodeAt(i);
+    const base=curImg.name.replace(/\.[^.]*$/,"");download(base+".clean.png",new Blob([u],{type:"image/png"}));
+    log("downloaded "+base+".clean.png ("+boxes.length+" manual boxes)","g");$("imgdlg").close();nextImage()}
+  catch(e){log(e.message,"e")}};
+$("imgskip").onclick=()=>{log("skipped "+curImg.name,"w");$("imgdlg").close();nextImage()};
+$("imgdlg").addEventListener("cancel",()=>{setTimeout(nextImage,0)});
+
+/* ---------- drag & drop, paste ---------- */
+let dragDepth=0;
+window.addEventListener("dragenter",e=>{e.preventDefault();dragDepth++;$("drop").style.display="flex"});
+window.addEventListener("dragleave",e=>{dragDepth=Math.max(0,dragDepth-1);if(!dragDepth)$("drop").style.display="none"});
+window.addEventListener("dragover",e=>e.preventDefault());
+window.addEventListener("drop",e=>{e.preventDefault();dragDepth=0;$("drop").style.display="none";if(e.dataTransfer.files.length)handleFiles([...e.dataTransfer.files])});
+$("ta").addEventListener("paste",e=>{const fl=[...(e.clipboardData?.files||[])];if(fl.length){e.preventDefault();handleFiles(fl)}});
+
+/* ---------- demo (fake data only) ---------- */
+const DEMO=`2026-11-17T09:12:44Z INFO  login ok user=alice.example@example.com from 203.0.113.42
+2026-11-17T09:12:45Z WARN  retry connect host=db-prod-01.internal.example.net 10.20.30.40:5432
+2026-11-17T09:12:47Z DEBUG api_key=sk-demo-0123456789abcdef0123456789 token: abc123def456
+2026-11-17T09:13:01Z INFO  customer Name: Jordan Rivera ssn 123-45-6789 tel (555) 010-9999
+2026-11-17T09:13:09Z INFO  card 4111 1111 1111 1111 paid $42.00
+2026-11-17T09:13:12Z INFO  wrote /home/jordan/reports/q3.csv
+2026-11-17T09:13:15Z INFO  mac 00:1a:2b:3c:4d:5e uuid 123e4567-e89b-12d3-a456-426614174000
+2026-11-17T09:13:20Z INFO  all done, nothing personal here
+`;
+function loadDemo(){if(wins.length===1&&!wins[0].text&&wins[0].name==="scratch"){wins[0]={name:"demo.log",text:DEMO};cur=0;$("ta").value=DEMO;renderWins();preview(true)}else newWin("demo.log",DEMO);log("loaded demo.log (all fake data)","g")}
+$("b-demo").onclick=loadDemo;
+
+/* ---------- keyboard: alt+letter ---------- */
+const KEYS={b:actBlacklist,e:()=>$("b-terms").click(),a:actAllow,k:actBlock,r:actReset,y:actCopy,d:actDownload,o:()=>$("fi").click(),i:()=>$("fimg").click(),n:()=>newWin(),x:()=>$("b-clear").click(),m:loadDemo,h:()=>$("b-theme").click()};
+document.addEventListener("keydown",e=>{if(!e.altKey||e.ctrlKey||e.metaKey)return;const f=KEYS[(e.key||"").toLowerCase()];if(f){e.preventDefault();f()}});
+
+/* ---------- go ---------- */
+renderWins();renderStats();status();
+log("laundromat ready. everything runs locally. dirty in, clean out.","g");
+{const hs=location.hash.slice(1).split(",");const th=hs.find(x=>THEMES.includes(x));if(th)setTheme(th);if(hs.includes("demo"))loadDemo();if(hs.includes("shot"))new Image().src="/_wait"}
+</script>
+</body>
+</html>

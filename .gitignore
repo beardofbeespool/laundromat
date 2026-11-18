@@ -1,0 +1,10 @@
+# build + runtime artifacts (AppImages are published as Gitea release assets, not committed)
+dist/
+packaging/build/
+packaging/cache/
+docker/build.log
+packaging/build.log
+.laundromat-*.pid
+__pycache__/
+*.pyc
+*.log

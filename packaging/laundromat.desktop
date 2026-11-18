@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Laundromat
+GenericName=PII Cleanser
+Comment=Wash PII out of text, files and images. Fully local.
+Exec=AppRun
+Icon=laundromat
+Terminal=false
+Categories=Utility;Security;
+Keywords=pii;privacy;redact;sanitize;cleanse;
+StartupWMClass=laundromat

@@ -1,0 +1,258 @@
+#!/usr/bin/env python3
+"""laundromat: wash PII out of text, files and images. Fully local. No API, no keys, no network calls.
+
+    laundromat serve [--host H] [--port P]     web UI (default 127.0.0.1:8765)
+    some-command | laundromat wash             stdin -> stdout filter
+    laundromat wash FILE... [-r] [-o DIR]      writes NAME.clean.EXT next to (or into DIR); never in place
+    laundromat blacklist add-stdin|add|check|remove|count   shared hashed blacklist (replaces pii-blacklist)
+    laundromat check                           self-test the engine, OCR and canary
+
+Self-hosting on a LAN: `serve --host 0.0.0.0` REQUIRES LAUNDROMAT_PASSWORD (HTTP basic auth, any username).
+"""
+import argparse
+import atexit
+import base64
+import hmac
+import json
+import os
+import secrets
+import signal
+import sys
+import threading
+import time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+import api  # noqa: E402
+import core  # noqa: E402
+
+VERSION = api.VERSION
+TOKEN = secrets.token_urlsafe(24)
+CFG = {"host": "127.0.0.1", "port": 8765, "password": None}
+MAX_BODY = 80 * 1024 * 1024
+LOOPBACK = ("127.0.0.1", "localhost", "::1")
+
+
+# --------------------------------------------------------------------------- web
+class Handler(BaseHTTPRequestHandler):
+    server_version = "laundromat"
+
+    def log_message(self, *a):  # never log anything
+        pass
+
+    def _json(self, obj, code=200):
+        data = json.dumps(obj).encode()
+        self.send_response(code)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(data)))
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        self.wfile.write(data)
+
+    def _guard(self):
+        """Host check (loopback binds) and password (LAN binds)."""
+        if CFG["host"] in LOOPBACK and self.headers.get("Host", "") not in (
+                "127.0.0.1:%d" % CFG["port"], "localhost:%d" % CFG["port"]):
+            self._json({"error": "bad host"}, 403)
+            return False
+        if CFG["password"]:
+            h = self.headers.get("Authorization", "")
+            ok = False
+            if h.startswith("Basic "):
+                try:
+                    pw = base64.b64decode(h[6:]).decode("utf-8", "replace").partition(":")[2]
+                    ok = hmac.compare_digest(pw.encode(), CFG["password"].encode())
+                except Exception:
+                    ok = False
+            if not ok:
+                self.send_response(401)
+                self.send_header("WWW-Authenticate", 'Basic realm="laundromat"')
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+                return False
+        return True
+
+    def do_GET(self):
+        if not self._guard():
+            return
+        if self.path.split("#")[0] == "/":
+            with open(os.path.join(HERE, "laundromat.html"), "rb") as fh:  # re-read each time: edit + reload
+                page = fh.read().replace(b"__TOKEN__", TOKEN.encode()).replace(b"__VERSION__", VERSION.encode())
+            self.send_response(200)
+            self.send_header("Content-Type", "text/html; charset=utf-8")
+            self.send_header("Content-Length", str(len(page)))
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("Content-Security-Policy",
+                             "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; "
+                             "img-src data: blob: 'self'; connect-src 'self'")
+            self.end_headers()
+            self.wfile.write(page)
+        elif self.path == "/_wait" and os.environ.get("LAUNDROMAT_DEV") == "1":  # dev only: lets headless screenshots wait for fetches
+            time.sleep(3)
+            self.send_response(204)
+            self.end_headers()
+        elif self.path == "/api/status":
+            if self.headers.get("X-Laundromat-Token") != TOKEN:
+                return self._json({"error": "bad token"}, 403)
+            self._json(api.status("%s:%d" % (CFG["host"], CFG["port"]), CFG["password"]))
+        else:
+            self._json({"error": "not found"}, 404)
+
+    def do_POST(self):
+        if not self._guard():
+            return
+        if self.headers.get("X-Laundromat-Token") != TOKEN:
+            return self._json({"error": "forbidden"}, 403)
+        try:
+            n = int(self.headers.get("Content-Length", "0"))
+            if n > MAX_BODY:
+                return self._json({"error": "Request too large."}, 413)
+            p = json.loads(self.rfile.read(n) or b"{}")
+            return self._json(api.handle(self.path, p))
+        except core.UserError as e:
+            return self._json({"error": str(e)}, 400)
+        except Exception as e:  # never leak content in errors
+            return self._json({"error": "Internal error (%s). Nothing was returned." % type(e).__name__}, 500)
+
+
+def serve(host, port):
+    pw = os.environ.get("LAUNDROMAT_PASSWORD") or None
+    if host not in LOOPBACK and not pw:
+        sys.exit("laundromat: refusing to bind %s without LAUNDROMAT_PASSWORD set (raw text would cross the network)." % host)
+    CFG.update(host=host, port=port, password=pw)
+    core.self_test()
+    pidfile = os.path.join(HERE, ".laundromat-%d.pid" % port)  # per port, so run.sh restarts the right instance
+    with open(pidfile, "w") as fh:
+        fh.write(str(os.getpid()))
+
+    def _cleanup():
+        try:
+            if open(pidfile).read().strip() == str(os.getpid()):
+                os.remove(pidfile)
+        except OSError:
+            pass
+    atexit.register(_cleanup)
+    signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))  # run atexit cleanup on kill
+    print("laundromat %s | self-test OK | OCR %s | http://%s:%d/%s" % (
+        VERSION, "ok" if core.have_tesseract() else "MISSING (images blocked)", host, port,
+        " | password required" if pw else ""))
+    try:
+        ThreadingHTTPServer((host, port), Handler).serve_forever()
+    except KeyboardInterrupt:
+        print("\nlaundromat: bye")
+
+
+# --------------------------------------------------------------------------- cli
+def out_path(src, outdir, kind):
+    base, ext = os.path.splitext(os.path.basename(src))
+    name = "%s.clean%s" % (base, ".png" if kind == "image" else ext)
+    return os.path.join(outdir or os.path.dirname(os.path.abspath(src)), name)
+
+
+def cmd_wash(a):
+    core.self_test()
+    if not a.paths:  # stdin -> stdout filter; prints nothing raw on failure
+        raw = sys.stdin.buffer.read().decode("utf-8", "replace")
+        out, info = core.sanitize_info(raw)
+        sys.stdout.buffer.write(out.encode("utf-8", "replace"))
+        sys.stdout.flush()
+        if info.get("withheld"):
+            print("laundromat: output withheld (%s)" % info.get("why"), file=sys.stderr)
+            return 3
+        return 0
+    files = []
+    for p in a.paths:
+        if os.path.isdir(p):
+            if not a.recursive:
+                print("laundromat: %s is a directory (use -r)" % p, file=sys.stderr)
+                continue
+            for root, _, names in os.walk(p):
+                files += [os.path.join(root, n) for n in sorted(names)]
+        else:
+            files.append(p)
+    rc = 0
+    for f in files:
+        if ".clean." in os.path.basename(f):
+            continue
+        try:
+            with open(f, "rb") as fh:
+                data = fh.read()
+            kind, out, info = core.wash_bytes(data)
+            if info.get("withheld"):
+                print("WITHHELD %s (%s)" % (f, info.get("why")), file=sys.stderr)
+                rc = 3
+                continue
+            dest = out_path(f, a.output, kind)
+            if os.path.exists(dest) and not a.force:
+                print("EXISTS   %s (use --force)" % dest, file=sys.stderr)
+                rc = rc or 1
+                continue
+            if a.output:
+                os.makedirs(a.output, exist_ok=True)
+            with open(dest, "wb") as fh:
+                fh.write(out)
+            note = "  (images: auto-redaction only, review before use)" if kind == "image" else ""
+            print("washed   %s -> %s  [%d redactions]%s" % (f, dest, info.get("redactions", 0), note))
+        except core.UserError as e:
+            print("SKIPPED  %s: %s" % (f, e), file=sys.stderr)
+            rc = rc or 1
+    return rc
+
+
+def cmd_blacklist(a):
+    """Same commands as the old `pii-blacklist`: add-stdin | add TERM... | check TERM | remove TERM | count.
+    Delegates to the engine's own CLI so behaviour (and the hashed store) is identical."""
+    if core.engine is None:
+        raise core.UserError("pii-guard engine not importable.")
+    try:
+        import blacklist_cli  # lives next to the engine
+    except Exception:
+        raise core.UserError("blacklist_cli not found next to the engine.")
+    with core.ENGINE_LOCK:
+        return blacklist_cli.main([a.action] + a.terms)
+
+
+def cmd_check(_):
+    core.self_test()
+    c = core.counts()
+    print("engine      ok (%d blacklisted terms)" % c["blacklist"])
+    print("self-test   ok (canary clean)")
+    print("ocr         %s" % ("ok" if core.have_tesseract() else "MISSING: install tesseract + tesseract-data-eng"))
+    return 0
+
+
+def main(argv):
+    ap = argparse.ArgumentParser(prog="laundromat", description="Wash PII out of text, files and images (fully local).")
+    sub = ap.add_subparsers(dest="cmd")
+    s = sub.add_parser("serve")
+    s.add_argument("--host", default=os.environ.get("LAUNDROMAT_HOST", "127.0.0.1"))
+    s.add_argument("--port", type=int, default=int(os.environ.get("LAUNDROMAT_PORT", "8765")))
+    w = sub.add_parser("wash")
+    w.add_argument("paths", nargs="*")
+    w.add_argument("-r", "--recursive", action="store_true")
+    w.add_argument("-o", "--output")
+    w.add_argument("--force", action="store_true")
+    b = sub.add_parser("blacklist", help="manage the shared hashed blacklist (replaces pii-blacklist)")
+    b.add_argument("action", choices=["add-stdin", "add", "check", "remove", "count"])
+    b.add_argument("terms", nargs="*")
+    sub.add_parser("check")
+    a = ap.parse_args(argv)
+    try:
+        if a.cmd == "serve":
+            return serve(a.host, a.port) or 0
+        if a.cmd == "wash":
+            return cmd_wash(a)
+        if a.cmd == "blacklist":
+            return cmd_blacklist(a)
+        if a.cmd == "check":
+            return cmd_check(a)
+    except core.UserError as e:
+        print("laundromat: %s" % e, file=sys.stderr)
+        return 2
+    ap.print_help()
+    return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

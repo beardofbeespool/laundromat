@@ -1,0 +1,9 @@
+#!/bin/sh
+# Laundromat AppImage entry point. No server, no port, no network.
+HERE="$(dirname "$(readlink -f "$0")")"
+export APPDIR="$HERE"
+export PATH="$HERE/usr/bin:$PATH"
+export LD_LIBRARY_PATH="$HERE/usr/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+export TESSDATA_PREFIX="$HERE/usr/share/tessdata"
+export QTWEBENGINE_DISABLE_SANDBOX=1   # no setuid chrome-sandbox in an AppImage; the window only shows its own page and blocks all network
+exec "$HERE/usr/python/bin/python3" -I "$HERE/usr/share/laundromat/app.py" "$@"

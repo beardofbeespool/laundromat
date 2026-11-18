@@ -1,0 +1,43 @@
+# Laundromat
+
+Wash PII out of text, files and images. Dirty in, clean out. **Fully local**: no API, no keys, no network calls, no telemetry.
+
+Uses the shared **pii-guard engine** (`~/.claude/pii-guard`), the same knowledge base as the `pii-cleanse` GUI and the Claude Code hooks: its salted-hash blacklist and allow-list are shared, so terms added here show up there and vice versa. `extra_rules.py` is a thin supplement for gaps the engine misses (SSN, phone, cards, `pw=` secrets, "Name: X"); upstream those into the engine when ready.
+
+## Run / restart
+    ./run.sh                    # http://127.0.0.1:8765/ ; running it again stops the old instance first
+    ./run.sh --port 9000
+Edits to `laundromat.html` apply on browser reload. Python edits need `./run.sh` again. Preview a theme: `/#demo,navy` (themes: kvm, navy, phosphor, amber).
+
+## Web UI
+Side-by-side DIRTY (stays in the browser) and CLEAN (live), synced scrolling (tick box), draggable divider, tmux-style windows, drag-and-drop files, console log, stats meters.
+Actions (Alt+letter): blacklist selection (hashed, persistent) · add terms · allow (session) · block (session, memory only) · copy / download clean · open files · wash an image · demo (fake data) · theme.
+Images: metadata stripped, OCR redaction (normal/inverted/sparse), draw extra black boxes, per-image approval before download, full resolution kept. Faces, handwriting and logos are NOT detected.
+If the engine "withholds" output as possibly still holding PII, copy/download are blocked.
+
+## CLI
+    some-command | python3 -I laundromat.py wash          # stdin -> stdout filter (exit 3 if withheld)
+    python3 -I laundromat.py wash FILE... [-r] [-o DIR]   # writes NAME.clean.EXT, never in place, never overwrites without --force
+    python3 -I laundromat.py check                        # engine / canary / OCR self-test
+Image output from the CLI is auto-redaction only: review it.
+
+## Self-hosting on a LAN
+    LAUNDROMAT_PASSWORD='...' ./run.sh --host 0.0.0.0
+Refuses to bind a non-loopback address without a password (HTTP basic auth, any username). Raw text crosses the network, so keep it LAN/VPN-only and put TLS in front if the network isn't trusted. Session allow/block lists are global to the server process (single-user assumption). Docker is a later step.
+
+## AppImage (native window, no server)
+`app.py` is the same UI in a native PyQt6 WebEngine window: no HTTP server, no open port, all network requests blocked, work done in-process over a QWebChannel bridge (`api.py` is shared with the web server). The engine is loaded from `~/.claude/pii-guard` (not bundled), so it stays in sync with the hooks.
+Build (inside Docker; nothing is downloaded or executed on the host): `docker/build.sh [--rebuild-image] [--no-test]` -> `dist/Laundromat-x86_64.AppImage` (+ `dist/selftest.png`). Debian bookworm builder image `laundromat-builder`; the engine CODE is mounted read-only for the headless self-test, your hashed blacklist is not mounted. Bundles CPython 3.13, PyQt6 + WebEngine, Pillow, tesseract 5 and English data. Run the AppImage with `--appimage-extract-and-run` if FUSE isn't installed.
+Headless check of the native window: `QT_QPA_PLATFORM=offscreen python3 app.py --selftest --shot out.png`.
+Browser mode (`./run.sh`) stays for rapid feature/look testing. An optional runtime Docker image (later) would use the web server (`laundromat.py serve`) with a password.
+
+## Replaces pii-cleanse
+`laundromat blacklist add-stdin|add|check|remove|count` replaces `pii-blacklist`; the GUI replaces `pii-cleanse`. The pii-guard ENGINE and the Claude Code hooks stay: Laundromat depends on them.
+
+## Needs
+Python 3, Pillow, tesseract + `tesseract-data-eng` (for images). No pip installs.
+
+## Tests (fake data only)
+    python3 -I -W ignore tests/test_laundromat.py
+
+The earlier chat prototype is kept untouched (`run-chat.sh`, `server.py`, `index.html`, `README-chat.md`) and is not part of Laundromat.
