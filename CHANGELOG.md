@@ -2,6 +2,23 @@
 
 Versioning: semver. Every release = a commit, an annotated `vX.Y.Z` tag, and an AppImage (+ sha256) attached to the Gitea release.
 
+## 0.4.0
+- **Design language document: `docs/DESIGN.md`.** The exact rules the app follows (themes and every token, panel anatomy and the meaning of each border color, controls, states,
+  layout, dialog anatomy, the image editor, motion, glyphs, wording and tone, Qt windows, anti-patterns, a checklist). It is the reference for every future window.
+  `tests/test_design.py` (74 checks, in the build gate) enforces the machine-checkable parts and keeps the document in sync with the theme tokens.
+- **Every dialog rebuilt in that language**: the drop chooser ("what are we washing?"), add terms, strip metadata (setup + progress) and the image editor are now titled
+  colored panels with a dashed footer of red-hot-letter action rows, instead of plain `<h3>` boxes with browser controls. Checkboxes are `[x]`, radios `(•)`, selects and
+  sliders are restyled, option rows highlight as a solid bar, progress is the `■` meter. Alt+letter works inside a dialog (and never fires an action behind it), Enter runs the
+  primary action, focus starts on the primary action.
+- **Fix: the strip dialog no longer runs off the window.** Its footer (strip & save / cancel) is always visible; the body scrolls. At 1280x720 the normal case needs no scrolling at all.
+- **Image editor fills the window at any size.** It is as tall and wide as the window, the sidebar's shapes list takes the free height, the warnings sit in their own panel, and the
+  image is centered in its stage with a 20px buffer (no more window bigger than the photo, no forced scroll). Fit now fits both directions (up to 200%) and re-fits when you resize.
+- **Zoom with the scroll wheel** (about the cursor, 5%-3200%, the point under the pointer stays put), pan with space-drag / middle-drag / scrollbars, `+` `-` `0` keys, zoom % in the stage title.
+- Main screen: the side column scrolls instead of overlapping when the window is short.
+- Dev: `#dlg=terms|choice|strip|archive|progress|editor|zoom` opens a dialog with fake data; `#shot=SECONDS`; `/_wait?s=N` (dev server) for headless screenshots.
+- Native self-test gained a design stage: footer visible and titles unclipped at 1280x720 for every dialog, the editor fills 1280x720 up to 2560x1300 with the image centered, wheel
+  zoom drift under 2px, alt+letter handled by the open dialog only.
+
 ## 0.3.5
 - Redesign: the file/folder picker is rebuilt from the main screen's own pieces instead of a skinned Qt dialog. Separate PANELS with their own border colours
   and the title set into the border (`┤ 2files ├`, red hotkey letter) exactly like the page: places (gray), files (olive), actions (teal), name (salmon), top

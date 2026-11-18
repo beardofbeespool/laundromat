@@ -89,8 +89,11 @@ class Handler(BaseHTTPRequestHandler):
                              "img-src data: blob: 'self'; connect-src 'self'")
             self.end_headers()
             self.wfile.write(page)
-        elif self.path == "/_wait" and os.environ.get("LAUNDROMAT_DEV") == "1":  # dev only: lets headless screenshots wait for fetches
-            time.sleep(3)
+        elif self.path.split("?")[0] == "/_wait" and os.environ.get("LAUNDROMAT_DEV") == "1":  # dev only: lets headless screenshots wait for fetches (?s=SECONDS, max 25)
+            try:
+                time.sleep(min(25.0, float(self.path.partition("s=")[2] or 3)))
+            except ValueError:
+                time.sleep(3)
             self.send_response(204)
             self.end_headers()
         elif self.path == "/api/status":

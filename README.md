@@ -54,10 +54,16 @@ Browser mode (`./run.sh`) stays for rapid feature/look testing. An optional runt
    pushes `main` + the tag, and creates the release with the AppImage + sha256 attached. Gitea only, never GitHub. Credentials are
    never printed; `--force` replaces an existing release for the tag.
 
+## Design language
+`docs/DESIGN.md` is the rulebook for every window (page, dialogs, Qt pickers and messages): btop-style titled panels, a border color per kind of panel, red hot letters, `[x]`/`(•)`
+controls, footers that never scroll away, the image editor that fills the window. Read it before any UI work; `tests/test_design.py` enforces what a machine can check.
+In the editor the wheel zooms about the cursor (space-drag or middle-drag pans, `+` `-` `0`). Dev screenshots: open `http://127.0.0.1:PORT/#dlg=strip` (or terms, choice, archive, progress, editor).
+
 ## Needs
 Python 3, Pillow, tesseract + `tesseract-data-eng` (for images). No pip installs.
 
 ## Tests (fake data only)
     python3 -I -W ignore tests/test_laundromat.py
+    python3 -I tests/test_design.py      # design-language lint (docs/DESIGN.md)
 
 The earlier chat prototype is kept untouched (`run-chat.sh`, `server.py`, `index.html`, `README-chat.md`) and is not part of Laundromat.

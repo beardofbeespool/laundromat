@@ -24,7 +24,8 @@ body::after{content:"";position:fixed;inset:0;pointer-events:none;background:rep
 #left>#flagbar{grid-row:1}
 #left>#split{grid-row:2;margin-bottom:14px}
 #left>.p-con{grid-row:3}
-#side{display:flex;flex-direction:column;gap:14px;min-height:0}
+#side{display:flex;flex-direction:column;gap:14px;min-height:0;overflow-y:auto;overflow-x:hidden;padding-top:12px;margin-top:-12px}
+#side>.panel{flex:none}#side>.p-win{flex:1 1 90px;min-height:90px}
 @media (max-width:900px){#mid{grid-template-columns:1fr;overflow:auto}#side{flex-direction:row;flex-wrap:wrap}body{overflow:auto}#app{height:auto}}
 
 /* ===== panels: btop-style titled borders ===== */
@@ -68,7 +69,7 @@ body::after{content:"";position:fixed;inset:0;pointer-events:none;background:rep
 .item.sel .wflag{color:#fff;background:#b02a37;border-radius:3px;padding:0 3px}
 .sus{background:#b02a37;color:#fff;border-radius:3px;padding:0 2px;text-shadow:none;outline:1px solid #ff8a80}
 .held{background:#b02a37;color:#fff;font-weight:700;border-radius:3px;padding:0 2px;text-shadow:none}
-.t label{cursor:pointer;color:var(--dim)}.t input{accent-color:var(--acc);vertical-align:-2px}
+.t label{cursor:pointer;color:var(--dim)}
 
 /* console */
 #console{margin:0;padding:12px 12px 6px;overflow:auto;flex:1;font:inherit;color:var(--dim);white-space:pre-wrap}
@@ -99,39 +100,109 @@ hr{border:0;border-top:1px dashed color-mix(in srgb,var(--dim) 60%,transparent);
 
 /* overlays */
 #drop{position:fixed;inset:12px;z-index:60;display:none;align-items:center;justify-content:center;border:2px dashed var(--acc);border-radius:var(--r);background:color-mix(in srgb,var(--bg) 88%,transparent);color:var(--acc);font-size:22px;letter-spacing:.2em}
-dialog{background:var(--bg);color:var(--fg);border:1px solid var(--b0);border-radius:var(--r);padding:16px;font:inherit;max-width:min(94vw,1250px);text-shadow:var(--glow)}
-dialog::backdrop{background:rgba(0,0,0,.65)}
-dialog h3{margin:0 0 8px;font-size:13px;color:var(--acc);font-weight:700}
-dialog textarea{width:min(80vw,520px);height:220px;background:transparent;color:var(--fg);border:1px solid var(--dim);border-radius:6px;font:inherit;padding:8px;outline:none}
-.btn{background:none;border:1px solid var(--b0);color:var(--fg);font:inherit;padding:3px 12px;border-radius:6px;cursor:pointer}
+/* ===== dialogs: EVERY dialog is a titled panel with the same anatomy as the main screen =====
+   dialog.lm > section.dlg.panel(.p-b0) > .t (title in the border) + .dlgbody (panels, scrolls) + .dlgfoot (actions + hint) */
+dialog.lm{background:transparent;border:0;padding:12px;margin:auto;max-width:none;max-height:none;overflow:visible;color:var(--fg);font:inherit;text-shadow:var(--glow)}
+dialog.lm::backdrop{background:rgba(0,0,0,.65)}
+.dlg{--bc:var(--b0);background:var(--bg);width:min(var(--dw,980px),calc(100vw - 48px));max-height:calc(100vh - 48px);padding:22px 14px 10px}
+.dlgwrap{display:flex;flex-direction:column;min-height:0;flex:1}
+.dlgbody{flex:1;min-height:0;overflow:auto;display:grid;gap:14px;padding:6px 2px 6px;align-content:start}
+.dlgbody.cols2{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
+@media (max-width:900px){.dlgbody.cols2{grid-template-columns:1fr}}
+.col{display:flex;flex-direction:column;gap:14px;min-width:0}
+.pb{padding:16px 12px 10px;min-height:0}
+.p-b0{--bc:var(--b0)}
+.t.meta{color:var(--dim)}
+.dlgfoot{display:flex;flex-wrap:wrap;gap:4px 8px;align-items:center;border-top:1px dashed color-mix(in srgb,var(--dim) 60%,transparent);padding-top:8px;margin-top:8px}
+.dlgfoot .act{width:auto;padding:2px 12px}
+.act.pri{color:var(--acc);font-weight:700}
+.dlgfoot .hint{margin-left:auto;color:var(--dim);font-size:12px}
+.dlgfoot .hint b{color:var(--hot);font-weight:700}
+.dlgfoot label.fld{margin:0 12px 0 0;color:var(--dim)}
+.dlgbody{padding-top:14px}
+.dlgfoot label.opt{margin-right:12px;color:var(--dim)}
+.dlg{padding-top:14px}
+.note.ind{padding:0 6px 6px calc(6px + 1.7em)}
+.dlg textarea{width:100%;height:220px;background:transparent;color:var(--fg);border:1px solid color-mix(in srgb,var(--dim) 70%,transparent);border-radius:min(var(--r),6px);font:inherit;padding:8px;outline:none;resize:vertical}
+.dlg textarea:focus{border-color:var(--acc)}
+
+/* ===== controls: terminal-style, never the browser's own ===== */
+input[type=checkbox],input[type=radio]{appearance:none;-webkit-appearance:none;display:inline-block;width:auto;height:auto;margin:0 .6ch 0 0;padding:0;border:0;background:none;color:var(--acc);font:inherit;cursor:pointer;vertical-align:baseline}
+input[type=checkbox]::before{content:"[ ]"}
+input[type=checkbox]:checked::before{content:"[x]";color:var(--g1)}
+input[type=radio]::before{content:"( )"}
+input[type=radio]:checked::before{content:"(\2022)";color:var(--g1)}
+input[type=checkbox]:focus-visible::before,input[type=radio]:focus-visible::before{outline:1px dashed var(--acc);outline-offset:2px}
+input[type=checkbox]:disabled::before,input[type=radio]:disabled::before{color:var(--dim);opacity:.85}
+input:disabled,select:disabled{cursor:not-allowed}
+label{cursor:pointer}
+.opt{display:block;padding:1px 6px;border-radius:3px}
+.opt:hover{background:color-mix(in srgb,var(--sel-bg) 35%,transparent)}
+.opt:has(input[type=radio]:checked){background:var(--sel-bg);color:var(--sel-fg);text-shadow:none}
+.opt:has(input[type=radio]:checked) .note,.opt:has(input[type=radio]:checked) .dim,.opt:has(input[type=radio]:checked) .hk,.opt:has(input[type=radio]:checked) input::before{color:var(--sel-fg)}
+.opt:has(input[type=radio]:checked) .note{opacity:.85}
+select{appearance:none;-webkit-appearance:none;background:transparent;color:var(--fg);border:1px solid var(--b0);border-radius:min(var(--r),6px);font:inherit;padding:2px 24px 2px 8px;cursor:pointer;
+  background-image:linear-gradient(45deg,transparent 50%,var(--acc) 50%),linear-gradient(135deg,var(--acc) 50%,transparent 50%);background-position:calc(100% - 13px) 55%,calc(100% - 8px) 55%;background-size:5px 5px;background-repeat:no-repeat}
+select:focus-visible{outline:1px dashed var(--acc);outline-offset:2px}
+option{background:var(--bg);color:var(--fg)}
+input[type=range]{appearance:none;-webkit-appearance:none;height:16px;background:transparent;flex:1;cursor:pointer}
+input[type=range]::-webkit-slider-runnable-track{height:4px;background:color-mix(in srgb,var(--dim) 70%,transparent);border-radius:2px}
+input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:10px;height:16px;margin-top:-6px;background:var(--acc);border:0;border-radius:2px}
+input[type=range]::-moz-range-track{height:4px;background:color-mix(in srgb,var(--dim) 70%,transparent);border-radius:2px}
+input[type=range]::-moz-range-thumb{width:10px;height:16px;background:var(--acc);border:0;border-radius:2px}
+input[type=range]:disabled{opacity:.4}
+.btn{background:none;border:1px solid var(--b0);color:var(--fg);font:inherit;padding:2px 10px;border-radius:min(var(--r),6px);cursor:pointer}   /* inline button: compact controls INSIDE panels (change…, undo, fit). Commands use .act rows. */
 .btn:hover{background:var(--sel-bg);color:var(--sel-fg);border-color:var(--sel-bg)}
 .btn:disabled{opacity:.35;cursor:not-allowed}.btn:disabled:hover{background:none;color:var(--fg)}
 .warn{color:var(--g4);margin:4px 0}
-#edwrap{display:grid;grid-template-columns:minmax(0,1fr) 280px;gap:14px}
-@media (max-width:900px){#edwrap{grid-template-columns:1fr}}
-#spbar{height:14px;border:1px solid var(--b0);border-radius:7px;overflow:hidden;margin:6px 0 10px}
-#spfill{height:100%;width:0;background:linear-gradient(90deg,var(--g1),var(--g3));transition:width .15s}
-#splist{max-height:300px;overflow:auto;min-width:min(78vw,820px);font-size:12.5px;line-height:1.5}
+.dim{color:var(--dim)}.cnt{color:var(--acc)}
+[hidden]{display:none!important}
+button:focus-visible,select:focus-visible,input:focus-visible,textarea:focus-visible{outline:1px dashed var(--acc);outline-offset:1px}
+.act.on{background:var(--sel-bg);color:var(--sel-fg);text-shadow:none}.act.on .hk{color:var(--sel-fg)}
+.act.pri:hover,.act.pri.on{color:var(--sel-fg)}
+.act:disabled{color:var(--dim);cursor:not-allowed}.act:disabled:hover{background:none;color:var(--dim)}.act:disabled .hk{color:var(--dim)}
+.tb{background:none;border:0;padding:0 2px;color:var(--dim);font:inherit;cursor:pointer;text-shadow:inherit}
+.tb:hover{color:var(--acc)}.tb .hk{margin:0}
+.opt .note{display:block;padding-left:3.6ch;white-space:normal}
+.modes{display:flex;flex-wrap:nowrap;gap:0 2px;margin:0 -3px 6px}.modes .opt{display:inline-block;padding:1px 4px;white-space:nowrap}
+.cats{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:0 8px}
+.fl{overflow:auto;min-height:3em;max-height:min(34vh,280px)}
+.fl div{padding:0 6px;border-radius:3px;overflow-wrap:anywhere}
+.fl div:hover{background:color-mix(in srgb,var(--sel-bg) 35%,transparent)}
+.dlg::after{content:"";position:absolute;inset:0;pointer-events:none;border-radius:inherit;background:repeating-linear-gradient(0deg,rgba(0,0,0,var(--scan)) 0 1px,transparent 1px 3px);z-index:5}
+.dlg>.t{max-width:calc(100% - 28px);overflow:hidden;text-overflow:ellipsis}
+
+/* strip progress */
+#spbar{white-space:nowrap;overflow:hidden;line-height:1.3}#spbar .meter{display:inline;margin:0}
+#splist{max-height:clamp(140px,calc(100vh - 400px),520px);overflow:auto;font-size:12.5px;line-height:1.5}
 #splist div{white-space:pre-wrap;word-break:break-word}
 .spok{color:var(--g1)}.spw{color:var(--g4)}.spe{color:var(--g5)}
-#imgwrap{height:min(62vh,740px);overflow:auto;border:1px solid var(--dim);border-radius:6px;display:block;background:repeating-conic-gradient(#161616 0 25%,#1d1d1d 0 50%) 0 0/16px 16px}
-#cv{display:block;touch-action:none}
-#banner{min-height:1.5em;color:var(--g1);margin-bottom:4px}
-.grp{border:1px solid color-mix(in srgb,var(--dim) 55%,transparent);border-radius:6px;padding:8px 10px;margin-bottom:10px}
-.gt{color:var(--acc);margin-bottom:5px}
-.tools{display:flex;flex-wrap:wrap;gap:4px}
-.tool,.sw{background:none;border:1px solid var(--b0);color:var(--fg);font:inherit;padding:2px 9px;border-radius:5px;cursor:pointer}
-.tool.on{background:var(--sel-bg);color:var(--sel-fg);border-color:var(--sel-bg)}
-.tool:hover:not(.on){border-color:var(--acc)}
-.sw{width:22px;height:22px;padding:0;border:1px solid var(--b0);border-radius:4px;cursor:pointer}
+
+/* image editor: fills the window at any size. the image is centered in its stage with a buffer; wheel zooms (see script) */
+.dlg.ed{height:calc(100vh - 48px)}
+#edwrap{flex:1;grid-template-columns:minmax(0,1fr) clamp(290px,22vw,380px);grid-template-rows:minmax(0,1fr);align-content:stretch;overflow:hidden}
+#edwrap>.col{min-height:0}
+#stage{flex:1 1 0;min-height:0}
+#imgheads{flex:none}#imgwarn{max-height:22vh;overflow:auto}
+#edside{overflow-x:hidden;overflow-y:auto;padding:12px 3px 4px 0;margin:-12px -3px 0 0}   /* the padding keeps the first panel's border-title from being clipped */
+#edside>.panel{flex:none}
+#edside>#shapespanel{flex:1 1 170px;min-height:170px}
+#shlist{flex:1;min-height:44px;overflow:auto}
+#banner{margin:12px 12px 0;color:var(--g1);font-weight:700}
+#banner:empty{display:none}
+#imgwrap{flex:1;min-height:0;margin:12px;display:flex;overflow:auto;overflow-anchor:none;border:1px solid color-mix(in srgb,var(--dim) 45%,transparent);border-radius:min(var(--r),6px);background:rgba(255,255,255,.035)}
+#imgpad{margin:auto;padding:20px;flex:none}
+#cv{display:block;touch-action:none;background:repeating-conic-gradient(#161616 0 25%,#1d1d1d 0 50%) 0 0/16px 16px;box-shadow:0 0 0 1px color-mix(in srgb,var(--dim) 70%,transparent),0 6px 26px rgba(0,0,0,.55)}
+#cv.px{image-rendering:pixelated}
+#imgwrap.pan,#imgwrap.pan #cv{cursor:grab!important}#imgwrap.panning,#imgwrap.panning #cv{cursor:grabbing!important}
+.tools,.acts{display:grid;grid-template-columns:1fr 1fr;gap:0 6px}
+.tools .hk,.acts .hk{display:inline-block;min-width:1.2em}.acts .hk{min-width:3ch}
+.sw{width:20px;height:20px;padding:0;border:1px solid var(--b0);border-radius:4px;cursor:pointer}
 .sw:hover{outline:2px solid var(--acc)}
-#shlist{max-height:150px;overflow:auto;margin-bottom:6px}
-.row2{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
+.row2{display:flex;gap:5px;flex-wrap:wrap;align-items:center}
 .fld{display:flex;align-items:center;gap:8px;margin:3px 0}
-input[type=range]{accent-color:var(--acc);flex:1}
-input[type=color]{width:52px;height:30px;padding:0;border:1px solid var(--acc);background:none;border-radius:4px;cursor:pointer}
+input[type=color]{width:46px;height:26px;padding:0;border:1px solid var(--acc);background:none;border-radius:4px;cursor:pointer}
 .note{color:var(--dim);font-size:12px}
-.drow{display:flex;gap:10px;align-items:center;margin-top:10px;flex-wrap:wrap}
 </style>
 </head>
 <body>
@@ -175,7 +246,7 @@ input[type=color]{width:52px;height:30px;padding:0;border:1px solid var(--acc);b
         <div class="t"><i>┤</i><sup>3</sup>s<span class="hk">t</span>ats<i>├</i></div>
         <div class="body" id="stats"></div>
       </section>
-      <section class="panel p-win" style="flex:1">
+      <section class="panel p-win">
         <div class="t"><i>┤</i><sup>4</sup><span class="hk">w</span>indows<i>├</i></div>
         <div class="body" id="wins"></div>
       </section>
@@ -204,7 +275,7 @@ input[type=color]{width:52px;height:30px;padding:0;border:1px solid var(--acc);b
     </div>
   </div>
 
-  <div id="foot"><span><b>alt</b>+letter = action</span><span><b>enter</b> in a dialog = ok</span><span>drop files anywhere to wash</span><span>nothing leaves this machine</span></div>
+  <div id="foot"><span><b>alt</b>+letter = action</span><span>in a dialog: <b>alt</b>+red letter · <b>enter</b> = ok · <b>esc</b> = close</span><span>drop files anywhere to wash</span><span>nothing leaves this machine</span></div>
 </div>
 
 <div id="drop">▼ DROP FILES TO WASH ▼</div>
@@ -213,107 +284,188 @@ input[type=color]{width:52px;height:30px;padding:0;border:1px solid var(--acc);b
 <input type="file" id="fstrip" accept="image/*" multiple hidden>
 <input type="file" id="ffolder" webkitdirectory multiple hidden>
 
-<dialog id="termdlg"><form method="dialog">
-  <h3>add terms to the blacklist</h3>
-  <div style="color:var(--dim);margin-bottom:8px">one word or phrase per line (up to 3 words, at least 3 characters).<br>only salted hashes are stored by the shared engine. they can't be listed or read back.</div>
-  <textarea id="termbox" spellcheck="false"></textarea>
-  <div class="drow"><button class="btn" value="ok" id="termok">add</button><button class="btn" value="cancel">cancel</button></div>
-</form></dialog>
+<!-- DIALOGS. Anatomy (docs/DESIGN.md): dialog.lm > section.dlg.panel.p-b0 > .t title + .dlgwrap > (.dlgbody of titled .panel.pb sections) + .dlgfoot (.act buttons + .hint).
+     Hot letters: red .hk inside a button/label = alt+letter while the dialog is open. Keep them unique per visible view. -->
+<dialog class="lm" id="termdlg" data-enter style="--dw:620px"><section class="dlg panel p-b0">
+  <div class="t"><i>┤</i>add terms<i>├</i></div>
+  <form method="dialog" class="dlgwrap">
+    <div class="dlgbody">
+      <section class="panel pb p-dirty">
+        <div class="t"><i>┤</i>blacklist<i>├</i></div>
+        <div class="note" style="margin-bottom:8px">one word or phrase per line (up to 3 words, at least 3 characters). only salted hashes are stored by the shared engine. they can't be listed or read back.</div>
+        <textarea id="termbox" spellcheck="false" autofocus></textarea>
+      </section>
+    </div>
+    <div class="dlgfoot">
+      <button class="act pri" value="ok" id="termok"><span class="hk">a</span>add</button>
+      <button class="act" value="cancel" formnovalidate><span class="hk">c</span>cancel</button>
+      <span class="hint"><b>ctrl</b>+<b>enter</b> adds · <b>esc</b> closes</span>
+    </div>
+  </form>
+</section></dialog>
 
-<dialog id="imgchoice">
-  <h3>images: what should I do?</h3>
-  <div id="chtext" class="note" style="margin-bottom:10px"></div>
-  <div class="drow">
-    <button class="btn" id="ch-edit" title="OCR finds text, faces are detected; you review and edit the shapes">edit &amp; redact (text + faces)</button>
-    <button class="btn" id="ch-strip" title="remove EXIF/GPS/etc only; JPEG and PNG pixels are not touched">strip metadata only</button>
-    <button class="btn" id="ch-cancel">cancel</button>
+<dialog class="lm" id="imgchoice" data-enter style="--dw:660px"><section class="dlg panel p-b0">
+  <div class="t"><i>┤</i>what are we washing?<i>├</i></div>
+  <div class="dlgwrap">
+    <div class="dlgbody">
+      <section class="panel pb p-dirty">
+        <div class="t"><i>┤</i>dropped <span id="chcount" class="dim"></span><i>├</i></div>
+        <div id="chfiles" class="fl"></div>
+      </section>
+      <section class="panel pb p-act">
+        <div class="t"><i>┤</i>pick a cycle<i>├</i></div>
+        <button class="act pri" id="ch-edit" title="OCR finds text, faces are detected; you review and edit the shapes"><span class="hk">e</span>edit &amp; redact (text + faces)</button>
+        <div class="note ind">ocr finds the text and faces are detected. you review the shapes, then save. pixels change.</div>
+        <button class="act" id="ch-strip" title="remove EXIF/GPS/etc only; JPEG and PNG pixels are not touched"><span class="hk">s</span>strip metadata only</button>
+        <div class="note ind">exif, gps, dates, camera and owner info out. jpeg and png pixels are not touched.</div>
+      </section>
+    </div>
+    <div class="dlgfoot">
+      <label class="opt"><input type="checkbox" id="ch-remember"><span class="hk">r</span>emember my choice until the app is closed</label>
+      <button class="act" id="ch-cancel"><span class="hk">c</span>cancel</button>
+      <span class="hint"><b>enter</b> = edit &amp; redact · <b>esc</b> closes</span>
+    </div>
   </div>
-  <label class="note" style="display:block;margin-top:10px"><input type="checkbox" id="ch-remember"> remember my choice until the app is closed</label>
-</dialog>
+</section></dialog>
 
-<dialog id="stripdlg">
-  <div id="stripsetup">
-    <h3>strip metadata <span id="stripcount" class="note"></span></h3>
-    <div id="stripfiles" class="note" style="max-height:120px;overflow:auto;margin-bottom:8px"></div>
-    <div id="striparc" class="grp" style="display:none"><div class="gt">archive contents</div><div id="striparctext" class="note"></div>
-      <label style="display:block;margin-top:6px"><input type="checkbox" id="incother"> also put the other files in the output ZIP, <b>unchanged</b> <span class="note">NOT cleaned: videos and sidecar files (.json, .xmp) can contain GPS and dates</span></label></div>
-    <div class="grp"><div class="gt">how much to remove</div>
-      <label style="display:block"><input type="radio" name="slevel" value="everything" checked> <b>everything</b> <span class="note">(default) GPS, dates, camera, serial numbers, owner, software, maker data, exposure, XMP, IPTC, comments</span></label>
-      <label style="display:block"><input type="radio" name="slevel" value="privacy"> <b>privacy</b> <span class="note">everything identifying or locating; keeps exposure settings (ISO, aperture, shutter)</span></label>
-      <label style="display:block"><input type="radio" name="slevel" value="location"> <b>location only</b> <span class="note">GPS, and XMP (which can repeat it); everything else stays</span></label>
-      <label style="display:block"><input type="radio" name="slevel" value="custom"> <b>custom</b> <span class="note">tick exactly what to remove below</span></label>
-    </div>
-    <div class="grp"><div class="gt">categories <span class="note">checked = removed · numbers = how many found in your file(s)</span></div><div id="scats"></div></div>
-    <div class="grp">
-      <label style="display:block"><input type="checkbox" id="keepori" checked> keep orientation (the rotate flag) <span class="note">unticking bakes the rotation into the pixels (JPEG is re-encoded)</span></label>
-      <label style="display:block"><input type="checkbox" id="keepicc" checked> keep the color profile <span class="note">not personal; removing it can shift colors</span></label>
-      <div class="note" style="margin-top:4px">always removed: embedded thumbnails, extra embedded images, anything appended after the image. JPEG/PNG pixels are never touched.</div>
-    </div>
-    <div class="grp"><div class="gt">save as</div>
-      <label style="display:block"><input type="radio" name="sout" value="files"> <b>individual files in a folder</b> <span class="note">named photo.clean.jpg. The app creates the folder and saves straight into it (no save windows); a browser puts each file in Downloads</span></label>
-      <label style="display:block"><input type="radio" name="sout" value="zip"> <b>one ZIP file</b> <span class="note">a single save, folder structure kept</span></label>
-      <div id="outrow" class="note" style="display:none;margin-top:8px">output folder: <b id="outdir"></b> <button class="btn" id="outchange" style="padding:1px 10px" title="pick another folder; the picker has a new-folder button">change…</button><div id="outnote" style="margin-top:2px"></div></div>
-    </div>
-    <div class="drow"><button class="btn" id="strip-go">strip &amp; save</button><button class="btn" id="strip-cancel">cancel</button></div>
-  </div>
-  <div id="stripprog" style="display:none">
-    <h3>stripping metadata <span id="spcount" class="note"></span></h3>
-    <div id="spbar"><div id="spfill"></div></div>
-    <div id="splist"></div>
-    <div id="spsum" style="margin-top:8px"></div>
-    <div class="drow"><button class="btn" id="sp-stop">stop</button><button class="btn" id="sp-open" style="display:none">open folder</button><button class="btn" id="sp-done" style="display:none">done</button></div>
-  </div>
-</dialog>
+<dialog class="lm" id="stripdlg" data-enter style="--dw:1120px"><section class="dlg panel p-b0">
+  <div class="t"><i>┤</i><span id="striptitle">strip metadata</span> <span id="stripcount" class="dim"></span><i>├</i></div>
 
-<dialog id="imgdlg">
-  <h3>spin cycle · <span id="imgname"></span></h3>
-  <div id="edwrap">
-    <div id="stage">
-      <div id="banner"></div>
-      <div id="imgwrap"><canvas id="cv"></canvas></div>
+  <div class="dlgwrap" id="stripsetup">
+    <div class="dlgbody cols2">
+      <div class="col">
+        <section class="panel pb p-dirty" style="flex:1 1 auto">
+          <div class="t"><i>┤</i>files<i>├</i></div>
+          <div id="stripfiles" class="fl"></div>
+        </section>
+        <section class="panel pb p-win" id="striparc" style="display:none">
+          <div class="t"><i>┤</i>archive<i>├</i></div>
+          <div id="striparctext" class="note" style="margin-bottom:6px"></div>
+          <label class="opt"><input type="checkbox" id="incother"><b><span class="hk">a</span>lso copy the other files, unchanged</b><span class="note">NOT cleaned: videos and sidecar files (.json, .xmp) can contain GPS and dates</span></label>
+        </section>
+        <section class="panel pb p-clean">
+          <div class="t"><i>┤</i>save as<i>├</i></div>
+          <label class="opt"><input type="radio" name="sout" value="files"><b><span class="hk">f</span>iles in a folder</b><span class="note">named photo.clean.jpg. the app makes the folder and saves straight into it, no save windows. a browser puts each file in downloads</span></label>
+          <label class="opt"><input type="radio" name="sout" value="zip"><b><span class="hk">z</span>ip file</b><span class="note">a single save, folder structure kept</span></label>
+          <div id="outrow" class="note" style="display:none;margin-top:8px">output folder: <b id="outdir"></b> <button class="btn" id="outchange" title="pick another folder; the picker has a new-folder button"><span class="hk">h</span>change…</button><div id="outnote" style="margin-top:2px"></div></div>
+        </section>
+        <section class="panel pb p-act">
+          <div class="t"><i>┤</i>keep<i>├</i></div>
+          <label class="opt"><input type="checkbox" id="keepori" checked><span class="hk">o</span>rientation (the rotate flag)<span class="note">unticking bakes the rotation into the pixels (jpeg is re-encoded)</span></label>
+          <label class="opt"><input type="checkbox" id="keepicc" checked><span class="hk">i</span>cc color profile<span class="note">not personal; removing it can shift colors</span></label>
+          <div class="note" style="margin-top:4px">always removed: embedded thumbnails, extra embedded images, anything appended after the image. jpeg/png pixels are never touched.</div>
+        </section>
+      </div>
+      <div class="col">
+        <section class="panel pb p-act">
+          <div class="t"><i>┤</i>how much to remove<i>├</i></div>
+          <label class="opt"><input type="radio" name="slevel" value="everything" checked><b><span class="hk">e</span>verything</b> <span class="dim">(default)</span><span class="note">gps, dates, camera, serial numbers, owner, software, maker data, exposure, xmp, iptc, comments</span></label>
+          <label class="opt"><input type="radio" name="slevel" value="privacy"><b><span class="hk">p</span>rivacy</b><span class="note">everything identifying or locating; keeps exposure settings (iso, aperture, shutter)</span></label>
+          <label class="opt"><input type="radio" name="slevel" value="location"><b><span class="hk">l</span>ocation only</b><span class="note">gps, and xmp (which can repeat it); everything else stays</span></label>
+          <label class="opt"><input type="radio" name="slevel" value="custom"><b>c<span class="hk">u</span>stom</b><span class="note">tick exactly what to remove in the list below</span></label>
+        </section>
+        <section class="panel pb p-stats">
+          <div class="t"><i>┤</i>categories <span class="dim">· checked = removed · numbers = found</span><i>├</i></div>
+          <div id="scats" class="cats"></div>
+        </section>
+      </div>
     </div>
-    <div id="edside">
-      <div class="grp"><div class="gt">tools</div>
-        <div class="tools">
-          <button class="tool on" data-tool="select" title="select, move, pull corners (V). Double-click an edge to add a corner, a corner to remove it">select</button>
-          <button class="tool" data-tool="rect" title="rectangle (R)">rect</button>
-          <button class="tool" data-tool="ellipse" title="ellipse (E)">ellipse</button>
-          <button class="tool" data-tool="poly" title="polygon: click points, double-click or Enter to close, Esc cancels (P)">polygon</button>
-          <button class="tool" data-tool="pipette" title="pick a color from the image (I)">pipette</button>
-        </div>
-      </div>
-      <div class="grp"><div class="gt">fill <span class="note">(selected shape, or default for new ones)</span></div>
-        <div class="fld"><label><input type="radio" name="mode" value="fill" checked> solid</label></div>
-        <div class="fld"><span class="note">color</span><input type="color" id="shcolor" value="#000000" title="click to choose ANY color"><span class="note">click the box for any color</span></div>
-        <div class="fld" id="swatches">
-          <button class="sw" data-c="#000000" style="background:#000000" title="black"></button><button class="sw" data-c="#ffffff" style="background:#ffffff" title="white"></button><button class="sw" data-c="#808080" style="background:#808080" title="gray"></button><button class="sw" data-c="#e11d2e" style="background:#e11d2e" title="red"></button><button class="sw" data-c="#ffd400" style="background:#ffd400" title="yellow"></button><button class="sw" data-c="#1e63ff" style="background:#1e63ff" title="blue"></button><button class="sw" data-c="#1fb36b" style="background:#1fb36b" title="green"></button>
-        </div>
-        <div class="fld"><span class="note">recent</span><span id="recent" class="row2"></span><span class="note" id="norecent">(colors you pick or sample appear here)</span></div>
-        <div class="fld"><label><input type="radio" name="mode" value="blur"> blur</label></div>
-        <div class="fld"><label><input type="radio" name="mode" value="pixelate"> pixelate</label></div>
-        <div class="fld">strength <input type="range" id="shstr" min="1" max="120" value="20"><span id="shstrv">20</span></div>
-        <div class="note">blur and pixelate have a minimum strength tied to the shape's size so they can't be set too weak to protect. Solid is the only truly irreversible option.</div>
-        <div class="row2" style="margin-top:6px"><button class="btn" id="applyall">apply to all shapes</button></div>
-      </div>
-      <div class="grp"><div class="gt">shapes <span id="shcount" class="note"></span></div>
-        <div id="shlist"></div>
-        <div class="note" style="margin-bottom:6px">click selects · Ctrl/Shift-click adds · "select all" or Ctrl+A, then Delete removes them all. Color, fill and strength changes apply to every selected shape.</div>
-        <div class="row2" style="margin-bottom:6px"><button class="btn" id="shall" title="select every shape (Ctrl+A); then Delete removes them all, or change color/fill for all at once">select all</button><button class="btn" id="shnone">none</button></div>
-        <div class="row2"><button class="btn" id="shdel">delete</button><button class="btn" id="shundo">undo</button><button class="btn" id="shredo">redo</button></div>
-      </div>
-      <div class="grp"><div class="gt">view</div>
-        <div class="row2"><button class="btn" id="zfit">fit</button><button class="btn" id="z100">100%</button><button class="btn" id="checkfinal">check final output</button></div>
-      </div>
+    <div class="dlgfoot">
+      <button class="act pri" id="strip-go" autofocus><span class="hk">s</span>strip &amp; save</button>
+      <button class="act" id="strip-cancel"><span class="hk">c</span>cancel</button>
+      <span class="hint">originals are never modified · <b>enter</b> = strip · <b>esc</b> closes</span>
     </div>
   </div>
-  <div id="imgwarn" style="margin-top:6px"></div>
-  <div class="drow">
-    <label class="note">save as <select id="outfmt"><option value="jpeg">JPEG (smaller)</option><option value="png">PNG (lossless, large)</option></select></label>
-    <button class="btn" id="imgdl">save image</button>
-    <button class="btn" id="imgskip">skip</button>
-    <span class="note">ellipses: corners scale evenly, edges stretch one side, Shift on a corner stretches freely. "check final output" is an optional preview of exactly what gets saved.</span>
+
+  <div class="dlgwrap" id="stripprog" hidden>
+    <div class="dlgbody">
+      <section class="panel pb p-con">
+        <div class="t"><i>┤</i>progress <span id="spcount" class="dim"></span><i>├</i></div>
+        <div id="spbar"></div>
+      </section>
+      <section class="panel pb p-clean">
+        <div class="t"><i>┤</i>results<i>├</i></div>
+        <div id="splist"></div>
+      </section>
+      <section class="panel pb p-stats" id="spsumwrap" hidden>
+        <div class="t"><i>┤</i>summary<i>├</i></div>
+        <div id="spsum"></div>
+      </section>
+    </div>
+    <div class="dlgfoot">
+      <button class="act" id="sp-stop"><span class="hk">k</span><span class="lbl">stop</span></button>
+      <button class="act" id="sp-open" hidden><span class="hk">o</span>open folder</button>
+      <button class="act pri" id="sp-done" hidden><span class="hk">d</span>done</button>
+      <span class="hint">esc can't abandon a batch half-way: use stop</span>
+    </div>
   </div>
-</dialog>
+</section></dialog>
+
+<dialog class="lm" id="imgdlg" style="--dw:100vw"><section class="dlg ed panel p-b0">
+  <div class="t"><i>┤</i>spin cycle · <span id="imgname"></span><i>├</i></div>
+  <div class="dlgwrap">
+    <div class="dlgbody" id="edwrap">
+      <div class="col" id="stagecol">
+        <section class="panel p-clean" id="stage">
+          <div class="t"><i>┤</i>image <span id="imgdim" class="dim"></span><i>├</i></div>
+          <div class="t r"><i>┤</i><span id="zoomv" class="cnt">100%</span> <button class="tb" id="zfit" title="fit the whole image in the window"><span class="hk">f</span>it</button> <button class="tb" id="z100" title="actual pixels"><span class="hk">z</span>:100%</button><i>├</i></div>
+          <div id="banner"></div>
+          <div id="imgwrap" tabindex="-1" autofocus><div id="imgpad"><canvas id="cv"></canvas></div></div>
+        </section>
+        <section class="panel pb p-win" id="imgheads" hidden>
+          <div class="t"><i>┤</i>heads up<i>├</i></div>
+          <div id="imgwarn"></div>
+        </section>
+      </div>
+      <div class="col" id="edside">
+        <section class="panel pb p-act">
+          <div class="t"><i>┤</i>tools<i>├</i></div>
+          <div class="tools">
+            <button class="act tool on" data-tool="select" title="select, move, pull corners. double-click an edge to add a corner, a corner to remove it. ellipses: corners scale evenly, edges stretch one side, shift on a corner stretches freely"><span class="hk">v</span>select</button>
+            <button class="act tool" data-tool="rect" title="rectangle"><span class="hk">r</span>rect</button>
+            <button class="act tool" data-tool="ellipse" title="ellipse"><span class="hk">e</span>ellipse</button>
+            <button class="act tool" data-tool="poly" title="polygon: click points, double-click or Enter to close, Esc cancels"><span class="hk">p</span>polygon</button>
+            <button class="act tool" data-tool="pipette" title="pick a color from the image"><span class="hk">i</span>pipette</button>
+          </div>
+        </section>
+        <section class="panel pb p-stats">
+          <div class="t"><i>┤</i>fill <span class="dim">· selection or new</span><i>├</i></div>
+          <div class="modes">
+            <label class="opt"><input type="radio" name="mode" value="fill" checked>solid</label>
+            <label class="opt"><input type="radio" name="mode" value="blur">blur</label>
+            <label class="opt"><input type="radio" name="mode" value="pixelate">pixelate</label>
+          </div>
+          <div class="fld"><span class="dim">color</span><input type="color" id="shcolor" value="#000000" title="click to choose ANY color"><span id="swatches" class="row2">
+            <button class="sw" data-c="#000000" style="background:#000000" title="black"></button><button class="sw" data-c="#ffffff" style="background:#ffffff" title="white"></button><button class="sw" data-c="#808080" style="background:#808080" title="gray"></button><button class="sw" data-c="#e11d2e" style="background:#e11d2e" title="red"></button><button class="sw" data-c="#ffd400" style="background:#ffd400" title="yellow"></button><button class="sw" data-c="#1e63ff" style="background:#1e63ff" title="blue"></button><button class="sw" data-c="#1fb36b" style="background:#1fb36b" title="green"></button>
+          </span></div>
+          <div class="fld"><span class="dim">recent</span><span id="recent" class="row2"></span><span class="note" id="norecent">(picked or sampled colors land here)</span></div>
+          <div class="fld"><span class="dim">strength</span><input type="range" id="shstr" min="1" max="120" value="20"><span id="shstrv" class="cnt">20</span></div>
+          <div class="note" title="blur and pixelate have a minimum strength tied to each shape's size, so they can't be set too weak to protect. solid is the only fully irreversible fill.">blur/pixelate can't be set too weak. solid is the only irreversible fill.</div>
+          <button class="act" id="applyall" style="margin-top:4px"><span class="hk">a</span>apply to all shapes</button>
+        </section>
+        <section class="panel pb p-win" id="shapespanel">
+          <div class="t"><i>┤</i>shapes <span id="shcount" class="dim"></span><i>├</i></div>
+          <div id="shlist"></div>
+          <hr>
+          <div class="acts">
+            <button class="act" id="shall" title="select every shape; then Delete removes them all, or change color/fill for all at once"><span class="hk">^a</span>select all</button>
+            <button class="act" id="shnone"><span class="hk">esc</span>none</button>
+            <button class="act" id="shdel" title="remove the selected shapes"><span class="hk">del</span><span class="lbl">delete</span></button>
+            <button class="act" id="shundo"><span class="hk">^z</span>undo</button>
+            <button class="act" id="shredo"><span class="hk">^y</span>redo</button>
+          </div>
+        </section>
+      </div>
+    </div>
+    <div class="dlgfoot">
+      <label class="fld"><span>save as</span><select id="outfmt"><option value="jpeg">JPEG (smaller)</option><option value="png">PNG (lossless, large)</option></select></label>
+      <button class="act pri" id="imgdl"><span class="hk">s</span>save image</button>
+      <button class="act" id="imgskip"><span class="hk">k</span>skip</button>
+      <button class="act" id="checkfinal" title="an optional preview of exactly what gets saved"><span class="hk">c</span><span class="lbl">check final output</span></button>
+      <span class="hint"><b>wheel</b> zooms · <b>space</b> or <b>middle</b>-drag pans · <b>^a</b> all · <b>del</b> removes · <b>esc</b> deselects</span>
+    </div>
+  </div>
+</section></dialog>
 
 <script>
 window.addEventListener("error",e=>{try{log("UI error: "+e.message,"e")}catch(_){}});
@@ -375,8 +527,8 @@ function pushSpark(v){hist.push(v);while(hist.length>56)hist.shift();
 pushSpark(0);
 
 /* ---------- stats ---------- */
-function meter(p,w){w=w||22;const n=Math.round(Math.max(0,Math.min(100,p))/100*w);let h='<span class="meter">';
-  for(let i=0;i<w;i++){h+=i<n?'<span class="mfill'+(1+Math.min(4,Math.floor(i*5/w)))+'">■</span>':'<span class="mempty">■</span>'}return h+"</span>"}
+function meter(p,w,flat){w=w||22;const n=Math.round(Math.max(0,Math.min(100,p))/100*w);let h='<span class="meter">';   /* flat = one color (progress), else green>red (a level: higher is worse) */
+  for(let i=0;i<w;i++){h+=i<n?'<span class="mfill'+(flat?1:1+Math.min(4,Math.floor(i*5/w)))+'">■</span>':'<span class="mempty">■</span>'}return h+"</span>"}
 let S={blacklist:0,session_blocks:0,session_allows:0},last={red:0,sec:0,bl:0,lines:0,chars:0,withheld:false,flagged:false,why:""};
 function renderStats(){
   const dirt=last.lines?Math.min(100,Math.round(100*last.red/Math.max(1,last.lines))):0;
@@ -515,7 +667,9 @@ function routeImages(imgs,forced){
   if(!imgs.length)return;const mode=forced||imgMode;
   if(mode==="edit"){imgs.forEach(f=>imgQueue.push(f));if(!$("imgdlg").open)nextImage()}
   else if(mode==="strip"){openStrip(imgs)}
-  else{choiceFiles=imgs;$("chtext").textContent=imgs.length+" image"+(imgs.length>1?"s":"")+": edit & redact them (finds text and faces, you review), or just remove the metadata?";$("imgchoice").showModal()}}
+  else{choiceFiles=imgs;$("chcount").textContent="· "+imgs.length+" image"+(imgs.length>1?"s":"");
+    $("chfiles").innerHTML=imgs.slice(0,8).map(f=>"<div>"+esc(f.name)+' <span class="dim">'+fmtBytes(f.size)+"</span></div>").join("")+(imgs.length>8?'<div class="dim">… and '+(imgs.length-8)+" more</div>":"");
+    $("imgchoice").showModal()}}
 function choose(mode){const f=choiceFiles;if($("ch-remember").checked){imgMode=mode;log("images will be handled as '"+(mode==="edit"?"edit & redact":"strip metadata only")+"' until the app is closed","w")}
   $("imgchoice").close();routeImages(f,mode)}
 $("ch-edit").onclick=()=>choose("edit");$("ch-strip").onclick=()=>choose("strip");$("ch-cancel").onclick=()=>$("imgchoice").close();
@@ -599,32 +753,32 @@ function applyLevel(){const lv=curLevel(),boxes=document.querySelectorAll("#scat
 async function openStrip(files){
   if(!stripOpts)stripOpts=await api("/api/strip/options",{});
   stripFiles=files;
-  if(!$("scats").children.length){stripOpts.categories.forEach(c=>{const l=document.createElement("label");l.style.display="block";
-    l.innerHTML='<input type="checkbox" data-cat="'+c.id+'"> '+esc(c.label)+' <span class="note" id="f-'+c.id+'"></span>';l.querySelector("input").onchange=savePrefs;$("scats").appendChild(l)})}
+  if(!$("scats").children.length){stripOpts.categories.forEach(c=>{const l=document.createElement("label");l.className="opt";
+    l.innerHTML='<input type="checkbox" data-cat="'+c.id+'">'+esc(c.label)+' <span class="cnt" id="f-'+c.id+'"></span>';l.querySelector("input").onchange=savePrefs;$("scats").appendChild(l)})}
   let pr={};try{pr=JSON.parse(lsGet("stripPrefs","{}"))||{}}catch(e){}
   const lv=pr.level||"everything";(document.querySelector("input[name=slevel][value="+lv+"]")||document.querySelector("input[name=slevel][value=everything]")).checked=true;
   $("keepori").checked=pr.keepOri!==false;$("keepicc").checked=pr.keepIcc!==false;
   applyLevel();if(lv==="custom"&&pr.remove){const s=new Set(pr.remove);document.querySelectorAll("#scats input").forEach(b=>b.checked=s.has(b.dataset.cat))}
   stripOpts.categories.forEach(c=>{$("f-"+c.id).textContent=""});
   stripArchives=archiveInfo;archiveInfo=[];
-  $("stripsetup").style.display="block";$("stripprog").style.display="none";
+  $("stripsetup").hidden=false;$("stripprog").hidden=true;$("striptitle").textContent="strip metadata";
   const om=window.__NATIVE__?(pr.out==="zip"?"zip":"files"):(stripArchives.length?"zip":(pr.out||"zip"));document.querySelector("input[name=sout][value="+(files.length>1||stripArchives.length?om:"files")+"]").checked=true;
   stripRoot=commonRoot(files);$("outdir").textContent="";$("outnote").textContent="";
   if(window.__NATIVE__){try{const r=await api("/native/output_default",{});$("outdir").textContent=r.dir;
       $("outnote").textContent=r.known?"created next to your originals if it does not exist yet":"I could not tell where your originals are (pasted files?). Change it if you like.";}catch(e){}}
   updateOutRow();
-  $("striparc").style.display=stripArchives.length?"block":"none";$("incother").checked=false;
+  $("striparc").style.display=stripArchives.length?"flex":"none";$("incother").checked=false;
   if(stripArchives.length){$("striparctext").innerHTML=stripArchives.map(a=>"<div><b>"+esc(a.name)+"</b>: "+a.photos+" photo"+(a.photos===1?"":"s")+" will be stripped"+
       (a.others.length?"<br>· "+a.others.length+" other file"+(a.others.length===1?"":"s")+" ("+esc(tallyExt(a.others))+") <b>will NOT be in the output</b> unless you tick the box below":"")+
       (a.unsup.length?"<br>· "+a.unsup.length+" photo"+(a.unsup.length===1?"":"s")+" in formats that cannot be stripped yet ("+esc(tallyExt(a.unsup))+"): same, not cleaned":"")+(a.junk?"<br>· "+a.junk+" bookkeeping file"+(a.junk===1?"":"s")+" (__MACOSX, .DS_Store, ...) ignored":"")+"</div>").join("")}
-  $("stripcount").textContent="("+files.length+" file"+(files.length>1?"s":"")+")";$("stripfiles").textContent="looking inside the file(s)…";$("stripdlg").showModal();
+  $("stripcount").textContent="· "+files.length+" file"+(files.length>1?"s":"");$("stripfiles").innerHTML='<div class="dim">looking inside the file(s)…</div>';$("stripdlg").showModal();
   const lines=[],tot={};
   for(const f of files.slice(0,40)){try{const r=await api("/api/image/inspect",{data:await readB64(f)});
       const bits=Object.keys(r.found).map(k=>r.labels[k]+" ×"+r.found[k]);if(r.trailing)bits.push("data appended after the image ("+r.trailing+" bytes)");
-      lines.push(f.name+": "+(bits.join(", ")||"no metadata found"));for(const k in r.found)tot[k]=(tot[k]||0)+r.found[k]}
-    catch(e){lines.push(f.name+": "+e.message)}}
-  if(files.length>40)lines.push("… and "+(files.length-40)+" more");
-  $("stripfiles").innerHTML=lines.map(l=>"<div>"+esc(l)+"</div>").join("");
+      lines.push([f.name,bits.join(", ")||"no metadata found"]);for(const k in r.found)tot[k]=(tot[k]||0)+r.found[k]}
+    catch(e){lines.push([f.name,e.message])}}
+  if(files.length>40)lines.push(["… and "+(files.length-40)+" more",""]);
+  $("stripfiles").innerHTML=lines.map(l=>"<div>"+esc(l[0])+(l[1]?' <span class="dim">'+esc(l[1])+"</span>":"")+"</div>").join("");
   for(const k in tot){$("f-"+k).textContent="("+tot[k]+")"}}
 document.querySelectorAll("input[name=slevel]").forEach(r=>r.onchange=applyLevel);
 document.querySelectorAll("input[name=sout]").forEach(r=>r.addEventListener("change",()=>{updateOutRow();savePrefs()}));
@@ -633,14 +787,15 @@ $("sp-open").onclick=()=>api("/native/open_folder",{}).catch(()=>{});
 $("keepori").onchange=$("keepicc").onchange=savePrefs;
 $("strip-cancel").onclick=()=>$("stripdlg").close();
 let stripStop=false;
-$("sp-stop").onclick=()=>{stripStop=true;$("sp-stop").disabled=true;$("sp-stop").textContent="stopping…"};
-$("sp-done").onclick=()=>{$("stripdlg").close();$("stripsetup").style.display="block";$("stripprog").style.display="none"};
-$("stripdlg").addEventListener("cancel",e=>{if($("stripprog").style.display!=="none"&&$("sp-done").style.display==="none"){e.preventDefault()}});   /* Esc cannot abandon a batch half-way: use stop */
+$("sp-stop").onclick=()=>{stripStop=true;$("sp-stop").disabled=true;lbl("sp-stop","stopping…")};
+function setBar(p){$("spbar").innerHTML=meter(p,44,true)+' <span class="cnt">'+Math.round(p)+"%</span>"}
+$("sp-done").onclick=()=>{$("stripdlg").close();$("stripsetup").hidden=false;$("stripprog").hidden=true};
+$("stripdlg").addEventListener("cancel",e=>{if(!$("stripprog").hidden&&$("sp-done").hidden){e.preventDefault()}});   /* Esc cannot abandon a batch half-way: use stop */
 $("strip-go").onclick=async()=>{
   const files=stripFiles,lv=curLevel(),rm=checkedCats(),ko=$("keepori").checked,ki=$("keepicc").checked,mode=document.querySelector("input[name=sout]:checked").value;
   savePrefs();stripStop=false;
-  $("stripsetup").style.display="none";$("stripprog").style.display="block";$("sp-stop").style.display="inline-block";$("sp-stop").disabled=false;$("sp-stop").textContent="stop";$("sp-done").style.display="none";
-  $("sp-open").style.display="none";$("splist").innerHTML="";$("spsum").innerHTML="";$("spfill").style.width="0";$("spcount").textContent="(0 of "+files.length+")";
+  $("stripsetup").hidden=true;$("stripprog").hidden=false;$("sp-stop").hidden=false;$("sp-stop").disabled=false;lbl("sp-stop","stop");$("sp-done").hidden=true;
+  $("sp-open").hidden=true;$("splist").innerHTML="";$("spsum").innerHTML="";$("spsumwrap").hidden=true;setBar(0);$("spcount").textContent="· 0 of "+files.length;$("striptitle").textContent="stripping metadata";
   const toFolder=window.__NATIVE__&&mode==="files";
   const zip=[],used=new Set(),st={done:0,ok:0,warn:0,err:0,bin:0,bout:0,found:{},copied:0};
   const addZip=(nm0,bytes)=>{let nm=safeZipPath(nm0),n=1;while(used.has(nm.toLowerCase())){nm=safeZipPath(nm0).replace(/(\.[^./]*)$/," ("+(n++)+")$1")}used.add(nm.toLowerCase());zip.push({name:nm,bytes})};
@@ -661,7 +816,7 @@ $("strip-go").onclick=async()=>{
       p.notes.forEach(t=>row("spw","    note: "+t));
       log(f.name+": "+(p.verified?"verified clean":"NOT VERIFIED")+" | removed "+(p.removed.join(", ")||"nothing"),p.verified?"g":"w")}
     catch(e){st.err++;row("spe","✗ "+label+"  —  "+e.message);log(f.name+": "+e.message,"e")}
-    st.done++;$("spfill").style.width=Math.round(100*st.done/files.length)+"%";$("spcount").textContent="("+st.done+" of "+files.length+")"}
+    st.done++;setBar(100*st.done/files.length);$("spcount").textContent="· "+st.done+" of "+files.length}
   if(mode==="zip"&&$("incother").checked&&!stripStop){for(const a of stripArchives){for(const en of a.others.concat(a.unsup)){
       if(en.enc){row("spw","⚠ "+en.name+"  —  encrypted entry, not copied");continue}
       try{addZip(en.name,await zipEntryBytes(a.file,en));st.copied++}catch(e){row("spw","⚠ could not copy "+en.name+"  —  "+e.message)}}}
@@ -671,10 +826,11 @@ $("strip-go").onclick=async()=>{
     const nm=stripArchives.length===1?stripArchives[0].name.replace(/\.zip$/i,"")+".clean.zip":"cleaned-photos-"+d.getFullYear()+p2(d.getMonth()+1)+p2(d.getDate())+"-"+p2(d.getHours())+p2(d.getMinutes())+".zip";
     download(nm,makeZip(zip));log("ZIP with "+zip.length+" photo(s): "+nm+" (save dialog opened)","g")}
   const outDir=$("outdir").textContent;
-  if(toFolder&&st.saved){row("spok","↪ saved "+st.saved+" file"+(st.saved===1?"":"s")+" into "+outDir);$("sp-open").style.display="inline-block"}
+  if(toFolder&&st.saved){row("spok","↪ saved "+st.saved+" file"+(st.saved===1?"":"s")+" into "+outDir);$("sp-open").hidden=false}
   const cats=Object.keys(st.found).map(k=>(stripOpts.categories.find(c=>c.id===k)||{label:k}).label+": "+st.found[k]+" photo"+(st.found[k]>1?"s":"")).join("  ·  ");
   $("spsum").innerHTML='<b class="'+(st.err||st.warn?"spw":"spok")+'">'+(st.err||st.warn?"finished with problems":"done")+'</b> · '+st.ok+' stripped &amp; verified'+(st.warn?' · '+st.warn+' not verified':'')+(st.err?' · '+st.err+' failed':'')+' · '+fmtBytes(st.bin)+' → '+fmtBytes(st.bout)+(cats?'<div class="note" style="margin-top:4px">found and removed: '+esc(cats)+'</div>':'')+(skipped.length?'<div class="spw" style="margin-top:4px">NOT in the output (not cleaned): '+esc(skipped.join("; "))+'</div>':'');
-  $("sp-stop").style.display="none";$("sp-done").style.display="inline-block";if(!(toFolder&&st.saved))$("sp-open").style.display="none";
+  $("spsumwrap").hidden=false;$("striptitle").textContent="strip metadata · "+(stripStop?"stopped":"done");
+  $("sp-stop").hidden=true;$("sp-done").hidden=false;if(!(toFolder&&st.saved))$("sp-open").hidden=true;
   log("metadata strip finished: "+st.ok+" ok, "+st.warn+" unverified, "+st.err+" failed of "+files.length,st.err||st.warn?"w":"g")};
 
 /* ---------- image editor: shapes (rect / ellipse / polygon) with solid | blur | pixelate; server renders the final ---------- */
@@ -684,7 +840,8 @@ const HANDLE=8;
 const readB64=f=>f.__entry?zipB64(f):new Promise(res=>{const r=new FileReader();r.onload=()=>res(String(r.result).split(",")[1]);r.readAsDataURL(f)});
 function cleanShape(s){return{pts:s.pts,mode:s.mode,color:s.color,strength:s.strength}}
 function snap(){undoS.push(JSON.stringify(shapes));if(undoS.length>100)undoS.shift();redoS=[]}
-function markDirty(){showFinal=false;$("banner").textContent="";$("checkfinal").textContent="check final output"}
+function lbl(id,t){const e=$(id).querySelector(".lbl");if(e)e.textContent=t;else $(id).textContent=t}   /* buttons keep their red hot-letter span; only the label text changes */
+function markDirty(){showFinal=false;$("banner").textContent="";lbl("checkfinal","check final output")}
 function scalePx(){const r=$("cv").getBoundingClientRect();return r.width?$("cv").width/r.width:1}
 function pt(e){const r=$("cv").getBoundingClientRect();return[(e.clientX-r.left)*$("cv").width/r.width,(e.clientY-r.top)*$("cv").height/r.height]}
 function clampP(p){return[Math.min(Math.max(p[0],0),curImg.w),Math.min(Math.max(p[1],0),curImg.h)]}
@@ -754,9 +911,29 @@ function drawEd(){
   if(polyPts&&polyPts.length){c.beginPath();polyPts.forEach((p,i)=>i?c.lineTo(p[0],p[1]):c.moveTo(p[0],p[1]));if(hover)c.lineTo(hover[0],hover[1]);c.stroke();polyPts.forEach(p=>{c.fillStyle="#ff4d4d";c.fillRect(p[0]-3*px,p[1]-3*px,6*px,6*px)})}
   c.setLineDash([]);
 }
-function applyZoom(){if(!curImg)return;const cv=$("cv");cv.style.width=Math.round(curImg.w*zoom)+"px";cv.style.height=Math.round(curImg.h*zoom)+"px";drawEd()}
-function fitZoom(){const w=$("imgwrap").clientWidth-4;zoom=w>0?Math.min(1,w/curImg.w):1;applyZoom()}
-$("zfit").onclick=fitZoom;$("z100").onclick=()=>{zoom=1;applyZoom()};
+/* zoom: the stage fills the window; the image is centered in it with a buffer (PAD, matches #imgpad). "fit" scales to the stage in BOTH directions
+   (up to FIT_MAX so small screenshots are not left tiny on a big screen) and re-fits when the window resizes until you zoom by hand. */
+const PAD=20,FIT_MAX=2,ZMIN=.05,ZMAX=32;let fitMode=true,spaceDown=false,pan=null;
+function applyZoom(){if(!curImg)return;const cv=$("cv");cv.style.width=(curImg.w*zoom)+"px";cv.style.height=(curImg.h*zoom)+"px";cv.classList.toggle("px",zoom>=2);$("zoomv").textContent=Math.round(zoom*100)+"%";drawEd()}
+function fitZoom(){if(!curImg)return;const w=$("imgwrap"),aw=w.clientWidth-2*PAD-2,ah=w.clientHeight-2*PAD-2;
+  zoom=aw>0&&ah>0?Math.min(FIT_MAX,aw/curImg.w,ah/curImg.h):1;fitMode=true;applyZoom();w.scrollLeft=w.scrollTop=0}
+function zoomAt(z,cx,cy){ /* keeps the image point under (cx,cy) client px fixed while the zoom changes */
+  if(!curImg)return;const w=$("imgwrap"),cv=$("cv");z=Math.min(ZMAX,Math.max(ZMIN,z));if(z===zoom)return;
+  const r0=cv.getBoundingClientRect(),ix=(cx-r0.left)/zoom,iy=(cy-r0.top)/zoom;
+  zoom=z;fitMode=false;applyZoom();const r1=cv.getBoundingClientRect();
+  w.scrollLeft+=r1.left+ix*zoom-cx;w.scrollTop+=r1.top+iy*zoom-cy}
+function zoomBy(f,cx,cy){const r=$("imgwrap").getBoundingClientRect();zoomAt(zoom*f,cx===undefined?r.left+r.width/2:cx,cy===undefined?r.top+r.height/2:cy)}
+$("zfit").onclick=fitZoom;$("z100").onclick=()=>zoomBy(1/zoom);
+$("imgwrap").addEventListener("wheel",e=>{if(!curImg)return;e.preventDefault();
+  const dy=e.deltaY*(e.deltaMode===1?33:e.deltaMode===2?400:1);zoomBy(Math.exp(-dy*.0015),e.clientX,e.clientY)},{passive:false});
+function setSpace(on){spaceDown=on;$("imgwrap").classList.toggle("pan",on)}
+$("imgwrap").addEventListener("mousedown",e=>{if(e.button===1)e.preventDefault()});   /* no browser autoscroll on middle click */
+$("imgwrap").addEventListener("pointerdown",e=>{if(!(e.button===1||(e.button===0&&spaceDown)))return;e.preventDefault();
+  const w=$("imgwrap");pan={x:e.clientX,y:e.clientY,l:w.scrollLeft,t:w.scrollTop};w.setPointerCapture(e.pointerId);w.classList.add("panning")});
+$("imgwrap").addEventListener("pointermove",e=>{if(!pan)return;const w=$("imgwrap");w.scrollLeft=pan.l-(e.clientX-pan.x);w.scrollTop=pan.t-(e.clientY-pan.y)});
+for(const ev of["pointerup","pointercancel"])$("imgwrap").addEventListener(ev,()=>{pan=null;$("imgwrap").classList.remove("panning")});
+window.addEventListener("blur",()=>setSpace(false));
+if(window.ResizeObserver)new ResizeObserver(()=>{if(fitMode&&curImg&&$("imgdlg").open)requestAnimationFrame(fitZoom)})   /* next frame: no ResizeObserver loop */.observe($("imgwrap"));
 
 function setTool(t){tool=t;polyPts=null;drawing=null;hover=null;document.querySelectorAll(".tool").forEach(b=>b.classList.toggle("on",b.dataset.tool===t));$("cv").style.cursor=t==="select"?"default":"crosshair";drawEd()}
 document.querySelectorAll(".tool").forEach(b=>b.onclick=()=>setTool(b.dataset.tool));
@@ -764,7 +941,7 @@ document.querySelectorAll(".tool").forEach(b=>b.onclick=()=>setTool(b.dataset.to
 function renderList(){
   const l=$("shlist");l.innerHTML="";const n=selectedIds().length;
   $("shcount").textContent="("+shapes.length+(n>1?" · "+n+" selected":"")+")";
-  $("shdel").textContent="delete"+(n>1?" ("+n+")":"");
+  lbl("shdel","delete"+(n>1?" ("+n+")":""));
   shapes.forEach((s,i)=>{const d=document.createElement("div");d.className="item"+(selSet.has(i)?" sel":"");d.innerHTML="<span>"+(i+1)+": "+esc(s.kind||"manual")+" · "+s.mode+"</span>";
     d.onclick=e=>{if(e.shiftKey&&lastClick>=0)setSel(rangeIdx(lastClick,i));else if(e.ctrlKey||e.metaKey)setSel(toggleIn(selSet,i));else setSel([i]);lastClick=i};l.appendChild(d)})}
 function curMode(){return document.querySelector('input[name=mode]:checked').value}
@@ -794,7 +971,7 @@ function closePoly(){if(polyPts&&polyPts.length>=3)addShape(polyPts);else{polyPt
 function hitHandle(p){if(sel<0||!shapes[sel])return -1;const r=HANDLE*scalePx();return handlesOf(shapes[sel]).findIndex(q=>Math.hypot(q[0]-p[0],q[1]-p[1])<=r)}
 function hitShape(p){for(let i=shapes.length-1;i>=0;i--)if(inPoly(p,shapes[i].pts))return i;return -1}
 (function(){const cv=$("cv");
-  cv.onpointerdown=e=>{if(showFinal)return;e.preventDefault();cv.setPointerCapture(e.pointerId);const p=clampP(pt(e));
+  cv.onpointerdown=e=>{if(showFinal||e.button!==0||spaceDown)return;e.preventDefault();cv.setPointerCapture(e.pointerId);const p=clampP(pt(e));
     if(tool==="pipette"){const t=document.createElement("canvas");t.width=t.height=1;const tc=t.getContext("2d");tc.drawImage(imgEl,Math.floor(p[0]),Math.floor(p[1]),1,1,0,0,1,1);const d=tc.getImageData(0,0,1,1).data;
       $("shcolor").value="#"+[d[0],d[1],d[2]].map(v=>v.toString(16).padStart(2,"0")).join("");$("shcolor").oninput();addRecent($("shcolor").value);setTool("select");return}
     if(tool==="select"){const hd=hitHandle(p);
@@ -826,8 +1003,10 @@ function hitShape(p){for(let i=shapes.length-1;i>=0;i--)if(inPoly(p,shapes[i].pt
     for(let i=0;i<s.pts.length;i++){const a=s.pts[i],b=s.pts[(i+1)%s.pts.length],[d]=dseg(p,a,b);if(d<=r){snap();s.pts.splice(i+1,0,p);markDirty();drawEd();return}}};
 })();
 $("imgdlg").addEventListener("keydown",e=>{
-  if(e.target&&e.target.tagName==="INPUT"&&e.target.type!=="checkbox"&&e.target.type!=="radio")return;
+  const tg=e.target&&e.target.tagName;if(tg==="SELECT"||(tg==="INPUT"&&e.target.type!=="checkbox"&&e.target.type!=="radio"))return;
   const k=e.key;
+  if(k===" "&&tg!=="BUTTON"){e.preventDefault();setSpace(true);return}
+  if(!e.ctrlKey&&!e.metaKey&&!e.altKey){if(k==="+"||k==="="){e.preventDefault();zoomBy(1.25);return}if(k==="-"){e.preventDefault();zoomBy(.8);return}if(k==="0"){e.preventDefault();fitZoom();return}}
   if((e.ctrlKey||e.metaKey)&&k.toLowerCase()==="a"){e.preventDefault();selectAllShapes();return}
   if(k==="Escape"&&polyPts){e.preventDefault();polyPts=null;drawEd();return}
   if(k==="Escape"&&selSet.size){e.preventDefault();setSel([]);return}
@@ -838,10 +1017,11 @@ $("imgdlg").addEventListener("keydown",e=>{
   if(!e.ctrlKey&&!e.metaKey&&!e.altKey){const m={v:"select",r:"rect",e:"ellipse",p:"poly",i:"pipette"}[k.toLowerCase()];if(m){e.preventDefault();setTool(m)}}
 });
 
+$("imgdlg").addEventListener("keyup",e=>{if(e.key===" "&&spaceDown){e.preventDefault();setSpace(false)}});
 $("checkfinal").onclick=async()=>{
-  if(showFinal){showFinal=false;$("banner").textContent="";$("checkfinal").textContent="check final output";drawEd();return}
+  if(showFinal){showFinal=false;$("banner").textContent="";lbl("checkfinal","check final output");drawEd();return}
   try{const r=await api("/api/image/render",{id:curImg.id,shapes:shapes.map(cleanShape)});
-    const im=new Image();im.onload=()=>{finalImg=im;showFinal=true;$("banner").textContent="FINAL OUTPUT (rendered by the server: exactly what will be saved). Click again to keep editing.";$("checkfinal").textContent="back to editing";drawEd()};im.src="data:"+r.mime+";base64,"+r.b64}
+    const im=new Image();im.onload=()=>{finalImg=im;showFinal=true;$("banner").textContent="FINAL OUTPUT (rendered by the server: exactly what will be saved). Click again to keep editing.";lbl("checkfinal","back to editing");drawEd()};im.src="data:"+r.mime+";base64,"+r.b64}
   catch(e){log(e.message,"e")}};
 function releaseImg(){if(curImg)api("/api/image/release",{id:curImg.id}).catch(()=>{})}
 $("imgdl").onclick=async()=>{
@@ -865,8 +1045,8 @@ async function nextImage(){
     selSet=new Set();lastClick=-1;shapes=r.shapes.map(s=>{const o=Object.assign({id:nextId++},s);if(s.ell){o.e={cx:s.ell[0],cy:s.ell[1],rx:s.ell[2],ry:s.ell[3]};syncPts(o)}return o});sel=-1;undoS=[];redoS=[];finalImg=null;
     const nt=shapes.filter(s=>s.kind==="text").length,nf=shapes.filter(s=>s.kind==="face").length;
     log("image "+f.name+": "+nt+" text region(s), "+nf+" face(s)"+(r.faces?"":" (face detection unavailable)"),r.faces?"g":"w");
-    $("imgname").textContent=f.name;
-    $("imgwarn").innerHTML=r.info.map(w=>'<div class="note">· '+esc(w)+'</div>').join("")+r.warn.map(w=>'<div class="warn">! '+esc(w)+'</div>').join("");
+    $("imgname").textContent=f.name;$("imgdim").textContent="· "+r.w+"×"+r.h;fitMode=true;
+    $("imgwarn").innerHTML=r.info.map(w=>'<div class="note">· '+esc(w)+'</div>').join("")+r.warn.map(w=>'<div class="warn">! '+esc(w)+'</div>').join("");$("imgheads").hidden=!(r.info.length||r.warn.length);
     imgEl=new Image();imgEl.onload=()=>{const cv=$("cv");cv.width=r.w;cv.height=r.h;markDirty();setTool("select");renderList();syncControls();$("imgdlg").showModal();requestAnimationFrame(fitZoom)};
     imgEl.src="data:"+r.mime+";base64,"+r.b64;
   }catch(e){done();log(f.name+": "+e.message,"e");nextImage()}
@@ -904,12 +1084,47 @@ $("b-demo").onclick=loadDemo;
 
 /* ---------- keyboard: alt+letter ---------- */
 const KEYS={b:actBlacklist,e:()=>$("b-terms").click(),a:actAllow,k:actBlock,r:actReset,y:actCopy,d:actDownload,o:()=>$("fi").click(),i:()=>$("fimg").click(),s:()=>$("fstrip").click(),p:()=>$("ffolder").click(),n:()=>newWin(),x:()=>$("b-clear").click(),m:loadDemo,h:()=>$("b-theme").click()};
-document.addEventListener("keydown",e=>{if(!e.altKey||e.ctrlKey||e.metaKey)return;const f=KEYS[(e.key||"").toLowerCase()];if(f){e.preventDefault();f()}});
+/* while a dialog is open it owns the keyboard: alt+letter presses the red letter of a button/label in THAT dialog (never an action behind it),
+   enter runs its primary (.act.pri) button if the dialog says data-enter. */
+function dlgKeys(d,e){
+  if(e.altKey&&!e.ctrlKey&&!e.metaKey){const k=(e.key||"").toLowerCase();if(k.length!==1)return;e.preventDefault();
+    for(const hk of d.querySelectorAll(".hk")){const el=hk.closest("button,label");
+      if(!el||hk.textContent.trim().toLowerCase()!==k||el.disabled||!el.offsetParent)continue;el.click();return}
+    return}
+  if(e.key==="Enter"&&d.hasAttribute("data-enter")&&!e.altKey&&!e.shiftKey){const tg=e.target&&e.target.tagName;
+    if(tg==="BUTTON"||tg==="SELECT"||(tg==="TEXTAREA"&&!(e.ctrlKey||e.metaKey)))return;
+    const p=[...d.querySelectorAll(".act.pri")].find(b=>b.offsetParent&&!b.disabled);if(p){e.preventDefault();p.click()}}}
+document.addEventListener("keydown",e=>{const od=document.querySelectorAll("dialog[open]"),d=od[od.length-1];if(d){dlgKeys(d,e);return}
+  if(!e.altKey||e.ctrlKey||e.metaKey)return;const f=KEYS[(e.key||"").toLowerCase()];if(f){e.preventDefault();f()}});
 
 /* ---------- go ---------- */
 renderWins();renderStats();status();
 log("laundromat ready. everything runs locally. dirty in, clean out.","g");
-{const hs=location.hash.slice(1).split(",");const th=hs.find(x=>THEMES.includes(x));if(th)setTheme(th);if(hs.includes("demo"))loadDemo();if(hs.includes("flagdemo")){window.__forceFlag="possible PII remained (email)"}if(hs.includes("shot"))new Image().src="/_wait"}
+{const hs=location.hash.slice(1).split(",");const th=hs.find(x=>THEMES.includes(x));if(th)setTheme(th);if(hs.includes("demo"))loadDemo();if(hs.includes("flagdemo")){window.__forceFlag="possible PII remained (email)"}const dk=(hs.find(x=>x.startsWith("dlg="))||"").slice(4);if(dk)devDialog(dk);
+  const ws=(hs.find(x=>x.startsWith("shot"))||"");if(ws)new Image().src="/_wait"+(ws.includes("=")?"?s="+ws.split("=")[1]:"")}
+/* DEV ONLY (hash): #dlg=terms|choice|strip|archive|editor|progress opens that dialog with fake data, for design reviews and screenshots. #shot=SECONDS holds a headless screenshot until then. */
+function devZoom(){ /* waits for the editor, zooms to 400%, then wheels in 3 notches at a point in the middle of the stage and reports how far that image point drifted (should be ~0px) */
+  const t=setInterval(()=>{if(!(curImg&&$("imgdlg").open))return;clearInterval(t);setTimeout(()=>{
+    const w=$("imgwrap"),wr=w.getBoundingClientRect();zoomBy(4/zoom);const cx=wr.left+wr.width*.45,cy=wr.top+wr.height*.55;
+    const cv=$("cv"),r=cv.getBoundingClientRect(),ix=(cx-r.left)/zoom,iy=(cy-r.top)/zoom,z0=zoom,drifts=[];
+    for(let i=0;i<3;i++){w.dispatchEvent(new WheelEvent("wheel",{deltaY:-100,clientX:cx,clientY:cy,bubbles:true,cancelable:true}));
+      const r2=cv.getBoundingClientRect();drifts.push((r2.left+ix*zoom-cx).toFixed(1)+"/"+(r2.top+iy*zoom-cy).toFixed(1))}
+    for(let i=0;i<3;i++){w.dispatchEvent(new WheelEvent("wheel",{deltaY:100,clientX:cx,clientY:cy,bubbles:true,cancelable:true}));
+      const r2=cv.getBoundingClientRect();drifts.push((r2.left+ix*zoom-cx).toFixed(1)+"/"+(r2.top+iy*zoom-cy).toFixed(1))}
+    $("banner").textContent="zoom test: "+Math.round(z0*100)+"% in x3, out x3 -> "+Math.round(zoom*100)+"%; drift (x/y px) "+drifts.join("  ")},300)},200)}
+async function devDialog(k){
+  const jpg=(n,w,h2)=>new Promise(res=>{const c=document.createElement("canvas");c.width=w||64;c.height=h2||48;const g=c.getContext("2d");g.fillStyle="#456";g.fillRect(0,0,c.width,c.height);c.toBlob(b=>{const f=new File([b],n,{type:"image/jpeg"});f.__path="trip-2026/"+n;res(f)},"image/jpeg")});
+  const many=async n=>{const a=[];for(let i=1;i<=n;i++)a.push(await jpg("IMG_"+String(i).padStart(4,"0")+".jpg"));return a};
+  if(k==="terms")$("b-terms").click();
+  else if(k==="choice")routeImages(await many(3),null);
+  else if(k==="strip"||k==="progress"){await openStrip(await many(7));if(k==="progress")setTimeout(()=>$("strip-go").click(),700)}
+  else if(k==="keys"){await openStrip(await many(2));const kd=c=>document.dispatchEvent(new KeyboardEvent("keydown",{key:c,altKey:true,bubbles:true,cancelable:true}));
+    kd("u");const a=curLevel();kd("e");const b=curLevel();kd("p");const c=curLevel();
+    $("striptitle").textContent="keys test: alt+u="+a+" alt+e="+b+" alt+p="+c+" termdlg open="+$("termdlg").open+" dialogs open="+document.querySelectorAll("dialog[open]").length}
+  else if(k==="archive"){archiveInfo=[{file:{name:"immich-fake.zip"},name:"immich-fake.zip",photos:6,others:[{name:"a.json"},{name:"b.mp4"}],unsup:[{name:"c.heic"}],junk:2}];await openStrip(await many(6))}
+  else if(k==="editor"||k==="zoom"){if(k==="zoom")devZoom();const c=document.createElement("canvas");c.width=770;c.height=280;const g=c.getContext("2d");g.fillStyle="#1d2426";g.fillRect(0,0,770,280);g.fillStyle="#e6e6e6";g.font="15px monospace";
+    ["$ ping example.org","64 bytes from 203.0.113.42: icmp_seq=1 ttl=120 time=8.72 ms","64 bytes from 203.0.113.42: icmp_seq=2 ttl=120 time=5.95 ms","login ok user=alice.example@example.com","Name: Jordan Rivera  tel (555) 010-9999","12 packets transmitted, 12 received, 0% packet loss"].forEach((t,i)=>g.fillText(t,10,24+i*22));
+    c.toBlob(b=>handleFiles([new File([b],"Screenshot_fake.png",{type:"image/png"})],"edit"),"image/png")}}
 </script>
 </body>
 </html>

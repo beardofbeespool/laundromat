@@ -436,7 +436,7 @@ def main():
                     if editor_shot:
                         print("editor screenshot:", "saved" if view.grab().save(editor_shot) else "FAILED")
                     state["good"] = state["good"] and ok_
-                    finish()
+                    design_stage(finish, True)
                 page.runJavaScript(js, cb)
             QTimer.singleShot(15000, check_editor)
 
@@ -455,9 +455,9 @@ def main():
                 zips = [s for s in SAVES if s.endswith("immich-fake.clean.zip")]
                 ok_ = True
                 d1 = res.get("open", {})
-                print("archive dropped: strip dialog opened with an archive summary:", "yes" if d1.get("open") and d1.get("arc") == "block" and "6 photos" in d1.get("text", "") else "NO",
+                print("archive dropped: strip dialog opened with an archive summary:", "yes" if d1.get("open") and d1.get("arc") == "flex" and "6 photos" in d1.get("text", "") else "NO",
                       "|", d1.get("text", "").replace("\n", " ")[:150])
-                ok_ = ok_ and d1.get("open") and d1.get("arc") == "block" and "6 photos" in d1.get("text", "") and "NOT be in the output" in d1.get("text", "")
+                ok_ = ok_ and d1.get("open") and d1.get("arc") == "flex" and "6 photos" in d1.get("text", "") and "NOT be in the output" in d1.get("text", "")
                 d2 = res.get("done", {})
                 print("archive result: %s" % d2.get("sum", "").replace("\n", " ")[:170])
                 try:
@@ -480,7 +480,7 @@ def main():
             def run_it():
                 page.runJavaScript("document.querySelector('input[name=sout][value=zip]').click();document.getElementById('strip-go').click();0")
                 QTimer.singleShot(9000, lambda: page.runJavaScript(
-                    "JSON.stringify({sum:document.getElementById('spsum').innerText,done:document.getElementById('sp-done').style.display})",
+                    "JSON.stringify({sum:document.getElementById('spsum').innerText,done:!document.getElementById('sp-done').hidden})",
                     lambda raw: (res.__setitem__("done", json.loads(raw)), after_run())))
 
             def probe_open():
@@ -508,7 +508,7 @@ def main():
 
                 def probe():
                     page.runJavaScript("JSON.stringify({sum:document.getElementById('spsum').innerText,rows:document.querySelectorAll('#splist div').length,"
-                                       "done:document.getElementById('sp-done').style.display,fill:document.getElementById('spfill').style.width})",
+                                       "done:!document.getElementById('sp-done').hidden,fill:document.getElementById('spbar').innerText})",
                                        lambda raw: (res.__setitem__(mode, json.loads(raw)), then()))
                 QTimer.singleShot(9000, probe)
 
@@ -519,9 +519,9 @@ def main():
                 files = sorted(glob.glob(os.path.join(picked, "**", "*.clean.*"), recursive=True))
                 ok_ = True
                 zr = res.get("zip", {})
-                print("batch (zip): summary shown:", "yes" if "stripped" in zr.get("sum", "") and zr.get("done") == "inline-block" and zr.get("fill") == "100%" else "NO",
+                print("batch (zip): summary shown:", "yes" if "stripped" in zr.get("sum", "") and zr.get("done") is True and "100%" in zr.get("fill", "") else "NO",
                       "| rows:", zr.get("rows"), "|", zr.get("sum", "").replace("\n", " ")[:110])
-                ok_ = ok_ and "stripped" in zr.get("sum", "") and zr.get("done") == "inline-block"
+                ok_ = ok_ and "stripped" in zr.get("sum", "") and zr.get("done") is True
                 try:
                     z = zipfile.ZipFile(zips[0])
                     bad = z.testzip()
@@ -596,6 +596,123 @@ def main():
                 QTimer.singleShot(400, (lambda: batch_stage(next_stage)) if batch_dir else next_stage)
             QTimer.singleShot(4500, lambda: page.runJavaScript(probe, cb3))
 
+        DESIGN_JS = r"""(function(){
+ function R(e){var r=e.getBoundingClientRect();return {l:r.left,t:r.top,r:r.right,b:r.bottom,w:r.width,h:r.height}}
+ var ds=document.querySelectorAll('dialog[open]'),d=ds[ds.length-1];
+ if(!d)return JSON.stringify({id:null,vw:innerWidth,vh:innerHeight,problems:['no dialog is open']});
+ var vw=innerWidth,vh=innerHeight,out={id:d.id,vw:vw,vh:vh,problems:[]};
+ var dlg=d.querySelector('.dlg'),r=R(dlg);
+ if(r.l<-0.5||r.t<-0.5||r.r>vw+0.5||r.b>vh+0.5)out.problems.push('dialog is bigger than the window');
+ var foot=[].filter.call(d.querySelectorAll('.dlgfoot'),function(f){return f.offsetParent})[0];
+ if(!foot)out.problems.push('no visible footer');
+ else{var fr=R(foot);if(fr.b>vh+0.5||fr.t<0)out.problems.push('footer is cut off');
+   [].forEach.call(foot.querySelectorAll('.act,.btn,select,label'),function(b){if(!b.offsetParent)return;var q=R(b);if(q.b>vh+0.5||q.r>vw+0.5||q.l<-0.5)out.problems.push('footer control cut off: '+(b.id||b.textContent.trim().slice(0,20)))})}
+ [].forEach.call(d.querySelectorAll('.panel>.t'),function(t){if(!t.offsetParent)return;var tr=R(t),a=t.parentElement;
+   while((a=a.parentElement)&&a!==d){var cs=getComputedStyle(a);if(cs.overflowY!=='visible'||cs.overflowX!=='visible'){var ar=R(a);if(tr.t<ar.t-0.5)out.problems.push('title clipped: '+t.textContent.trim().slice(0,24));break}}});
+ out.bodyScrolls=[].some.call(d.querySelectorAll('.dlgbody'),function(b){return b.offsetParent&&b.scrollHeight>b.clientHeight+1});
+ if(d.id==='imgdlg'){var cw=document.getElementById('imgwrap'),w=R(cw),c=R(document.getElementById('cv')),pad=20;
+   if(Math.abs(r.h-(vh-48))>3)out.problems.push('editor does not fill the window height ('+Math.round(r.h)+' of '+(vh-48)+')');
+   if(cw.scrollWidth<=cw.clientWidth+1&&Math.abs((c.l-w.l)-(w.r-c.r))>4)out.problems.push('image is not centered horizontally');
+   if(cw.scrollHeight<=cw.clientHeight+1&&Math.abs((c.t-w.t)-(w.b-c.b))>4)out.problems.push('image is not centered vertically');
+   var fill=Math.max(c.w/(cw.clientWidth-2*pad),c.h/(cw.clientHeight-2*pad));
+   if(fitMode&&zoom<2-1e-6&&fill<0.95)out.problems.push('fit leaves dead space (image fills '+Math.round(fill*100)+'% of the stage)');
+   if(fitMode&&(cw.scrollWidth>cw.clientWidth+1||cw.scrollHeight>cw.clientHeight+1))out.problems.push('fit view needs scrollbars');
+   out.zoom=Math.round(zoom*100)+'%'}
+ return JSON.stringify(out)})()"""
+        WHEEL_JS = r"""(function(){var w=document.getElementById('imgwrap'),wr=w.getBoundingClientRect();zoomBy(4/zoom);
+ var cx=wr.left+wr.width*.45,cy=wr.top+wr.height*.55,cv=document.getElementById('cv'),r=cv.getBoundingClientRect(),ix=(cx-r.left)/zoom,iy=(cy-r.top)/zoom,z0=zoom,drift=0;
+ function ev(dy){w.dispatchEvent(new WheelEvent('wheel',{deltaY:dy,clientX:cx,clientY:cy,bubbles:true,cancelable:true}));var r2=cv.getBoundingClientRect();drift=Math.max(drift,Math.abs(r2.left+ix*zoom-cx),Math.abs(r2.top+iy*zoom-cy))}
+ ev(-100);ev(-100);ev(-100);var zin=zoom;ev(100);ev(100);ev(100);var zout=zoom;document.getElementById('zfit').click();
+ return JSON.stringify({z0:z0,zin:zin,zout:zout,drift:drift,refit:fitMode})})()"""
+
+        def design_stage(next_stage, editor_open):
+            """Design language, enforced on the real page: every dialog fits the window with its footer buttons visible and its titles unclipped; the image
+            editor fills the window and centers the image at any size; the wheel zooms about the cursor; alt+letter works inside a dialog and never
+            reaches the main screen behind it."""
+            problems = []
+            steps = []
+
+            def js(code, cb):
+                page.runJavaScript(code, lambda raw: cb(json.loads(raw) if isinstance(raw, str) else raw))
+
+            def measure(label, done):
+                def got(d):
+                    for pr in d.get("problems", []):
+                        problems.append("%s: %s" % (label, pr))
+                    print("design: %-22s %s (%dx%d%s%s)" % (label, "ok" if not d.get("problems") else "NO - " + "; ".join(d["problems"]), d.get("vw", 0), d.get("vh", 0),
+                                                           ", zoom " + d["zoom"] if d.get("zoom") else "", ", body scrolls" if d.get("bodyScrolls") else ""))
+                    done()
+                js(DESIGN_JS, got)
+
+            def at(w, h, label):
+                def step(done):
+                    view.resize(w, h)
+                    QTimer.singleShot(900, lambda: measure("%s %dx%d" % (label, w, h), done))
+                return step
+
+            def run(i=0):
+                if i < len(steps):
+                    steps[i](lambda: run(i + 1))
+                    return
+                view.resize(1500, 920)
+                ok_ = not problems
+                print("design language checks:", "yes" if ok_ else "NO (%d problems)" % len(problems))
+                state["good"] = state["good"] and ok_
+                next_stage()
+
+            def wheel(done):
+                def got(d):
+                    good = d["zin"] > d["z0"] * 1.4 and abs(d["zout"] - d["z0"]) < d["z0"] * 0.02 and d["drift"] < 2.0 and d["refit"]
+                    print("design: wheel zoom about the cursor:", "yes" if good else "NO", "(%.0f%% -> %.0f%% -> %.0f%%, drift %.2fpx, fit button refits: %s)" % (
+                        d["z0"] * 100, d["zin"] * 100, d["zout"] * 100, d["drift"], d["refit"]))
+                    if not good:
+                        problems.append("wheel zoom does not hold the point under the cursor")
+                    done()
+                js(WHEEL_JS, got)
+
+            def close_editor(done):
+                page.runJavaScript("document.getElementById('imgskip').click();0")
+                QTimer.singleShot(600, done)
+
+            def dialog(label, open_js, close_js, extra=None):
+                def step(done):
+                    view.resize(1280, 720)
+                    page.runJavaScript(open_js)
+
+                    def after():
+                        def closed():
+                            page.runJavaScript(close_js)
+                            QTimer.singleShot(400, done)
+                        measure(label + " 1280x720", (lambda: extra(closed)) if extra else closed)
+                    QTimer.singleShot(2500, after)
+                return step
+
+            def keys(done):
+                """alt+u presses 'custom' in the strip dialog; alt+e (add terms on the main screen) must NOT open the terms dialog behind it."""
+                code = ("(function(){function k(c){document.dispatchEvent(new KeyboardEvent('keydown',{key:c,altKey:true,bubbles:true,cancelable:true}))}"
+                        "k('u');var a=curLevel();k('e');var b=curLevel();k('u');"
+                        "return JSON.stringify({custom:a,everything:b,terms:document.getElementById('termdlg').open,open:document.querySelectorAll('dialog[open]').length})})()")
+
+                def got(d):
+                    good = d["custom"] == "custom" and d["everything"] == "everything" and not d["terms"] and d["open"] == 1
+                    print("design: alt+letter stays inside the dialog:", "yes" if good else "NO", d)
+                    if not good:
+                        problems.append("alt+letter keys are not handled by the open dialog")
+                    done()
+                js(code, got)
+
+            if editor_open:
+                for (w, h) in ((1280, 720), (1500, 920), (1920, 1080), (2560, 1300)):
+                    steps.append(at(w, h, "editor"))
+                steps.append(wheel)
+                steps.append(close_editor)
+            fake = "[new File([new Uint8Array(40)],'a.jpg',{type:'image/jpeg'}),new File([new Uint8Array(40)],'b.jpg',{type:'image/jpeg'})]"
+            steps.append(dialog("add terms", "document.getElementById('b-terms').click();0", "document.getElementById('termdlg').close();0"))
+            steps.append(dialog("what are we washing", "imgMode=null;routeImages(%s,null);0" % fake, "document.getElementById('imgchoice').close();0"))
+            steps.append(dialog("strip metadata", "archiveInfo=[{file:{name:'x.zip'},name:'x.zip',photos:6,others:[{name:'a.json'},{name:'b.mp4'}],unsup:[{name:'c.heic'}],junk:2}];openStrip(%s);0" % fake,
+                                "document.getElementById('stripdlg').close();0", keys))
+            QTimer.singleShot(300, run)
+
         def align_stage(next_stage):
             """Regression: the flagged banner once pushed the clean pane's text down so the two panes' lines no longer lined up."""
             page.runJavaScript("window.__forceFlag='possible PII remained (email)';preview(true);0")
@@ -663,7 +780,8 @@ def main():
                 state["good"] = state["good"] and strip_ok
                 print("faces available (OpenCV + pinned model):", core.faces_available())
                 state["good"] = state["good"] and (core.faces_available() or not expect_faces)
-                align_stage((lambda: strip_stage(editor_stage if editor_img else finish)) if strip_img else (editor_stage if editor_img else finish))
+                nodesign = lambda: design_stage(finish, False)
+                align_stage((lambda: strip_stage(editor_stage if editor_img else nodesign)) if strip_img else (editor_stage if editor_img else nodesign))
             page.runJavaScript(js, cb)
 
         def poll_demo():  # wait for the page, then click "load demo"
@@ -671,7 +789,7 @@ def main():
                 QTimer.singleShot(5000, check) if ok else QTimer.singleShot(1000, poll_demo)
             page.runJavaScript("(function(){var b=document.getElementById('b-demo');if(!b)return false;b.click();return true})()", cb)
         QTimer.singleShot(2000, poll_demo)
-        QTimer.singleShot(90000, lambda: (print("SELFTEST TIMEOUT"), app.exit(3)))
+        QTimer.singleShot(240000, lambda: (print("SELFTEST TIMEOUT"), app.exit(3)))   # the stages run one after another (batch alone waits ~20s)
     return app.exec()
 
 
