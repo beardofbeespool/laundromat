@@ -34,6 +34,13 @@ Browser mode (`./run.sh`) stays for rapid feature/look testing. An optional runt
 ## Replaces pii-cleanse
 `laundromat blacklist add-stdin|add|check|remove|count` replaces `pii-blacklist`; the GUI replaces `pii-cleanse`. The pii-guard ENGINE and the Claude Code hooks stay: Laundromat depends on them.
 
+## Releasing (always: commit, version, tag, release)
+1. Bump `VERSION` in `api.py`, add a section to `CHANGELOG.md`, commit, then `git tag -a vX.Y.Z -m "Laundromat X.Y.Z"` (semver).
+2. `docker/build.sh` builds `dist/Laundromat-X.Y.Z-x86_64.AppImage` (+ `.sha256`) in Docker and self-tests it offline.
+3. `./release.py` re-runs the offline self-test on that exact file, creates the private `laundromat` repo on your Gitea if needed,
+   pushes `main` + the tag, and creates the release with the AppImage + sha256 attached. Gitea only, never GitHub. Credentials are
+   never printed; `--force` replaces an existing release for the tag.
+
 ## Needs
 Python 3, Pillow, tesseract + `tesseract-data-eng` (for images). No pip installs.
 
