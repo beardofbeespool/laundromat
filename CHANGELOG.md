@@ -2,6 +2,13 @@
 
 Versioning: semver. Every release = a commit, an annotated `vX.Y.Z` tag, and an AppImage (+ sha256) attached to the Gitea release.
 
+## 0.2.5
+- Perf: faster, whiter-flash-free startup. The window is shown first (dark background from the first frame) and the self-test, OCR canary
+  and face model run in the background. OpenCV and numpy are imported on first use, not at startup. Status never blocks: the `ocr` and
+  `faces` indicators show amber while checking. Washing still FAILS CLOSED: every API call waits for the startup self-test and is refused
+  if it failed (tests cover both). A failed self-test now shows an error dialog after the window appears.
+- New: `LAUNDROMAT_TRACE=1 ./Laundromat-*.AppImage` prints a startup timeline to stderr (timings only, no user data).
+
 ## 0.2.4
 - New: multi-select in the shapes section. "select all" / "none" buttons, Ctrl+A, Ctrl-click to add/remove, Shift-click for a range (list
   and image). Color, fill type and strength changes apply to every selected shape; Delete (key or button) removes every selected shape;

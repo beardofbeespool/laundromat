@@ -9,7 +9,7 @@ import threading
 
 import core
 
-VERSION = "0.2.4"
+VERSION = "0.2.5"
 IMG = {}
 IMG_LOCK = threading.Lock()
 
@@ -25,11 +25,17 @@ def dumps(obj):
 
 
 def status(bind, auth=False):
-    return dict(core.counts(), version=VERSION, engine=core.engine is not None,
-                ocr=core.have_tesseract(), faces=core.faces_available(), bind=bind, auth=bool(auth))
+    """Never blocks while the app is warming up: ocr/faces are None ("checking") until the background checks finish."""
+    warming = core._WARMING
+    if not warming:
+        core.have_tesseract()
+        core.faces_available()
+    return dict(core.counts(), version=VERSION, engine=core.engine is not None, ocr=core._TESS, faces=core._FACES,
+                ready=(core.READY.is_set() or not warming), ready_err=core.READY_ERR, bind=bind, auth=bool(auth))
 
 
 def handle(route, p):
+    core.wait_ready()   # fail closed: nothing is washed before the startup self-test has passed
     p = p or {}
     if route == "/api/preview":
         raw = str(p.get("text", ""))

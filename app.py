@@ -13,8 +13,15 @@ import sys
 import threading
 import time
 
+_T0 = time.time()
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
+TRACE = bool(os.environ.get("LAUNDROMAT_TRACE")) or "--selftest" in sys.argv
+
+
+def trace(msg):  # LAUNDROMAT_TRACE=1 prints a startup timeline to stderr (no user data)
+    if TRACE:
+        print("[trace +%.2fs] %s" % (time.time() - _T0, msg), file=sys.stderr, flush=True)
 
 SELFTEST = "--selftest" in sys.argv
 if SELFTEST:
@@ -26,8 +33,11 @@ if os.environ.get("APPIMAGE") or os.environ.get("LAUNDROMAT_NO_SANDBOX"):
 
 import api  # noqa: E402
 import core  # noqa: E402
+core.TRACE_HOOK = trace
+trace('python modules imported (core, api)')
 from PyQt6.QtCore import (QFile, QIODevice, QObject, QStandardPaths, Qt, QTimer, QUrl,  # noqa: E402
                           pyqtSignal, pyqtSlot, QCoreApplication)
+from PyQt6.QtGui import QColor  # noqa: E402
 from PyQt6.QtWebChannel import QWebChannel  # noqa: E402
 from PyQt6.QtWebEngineCore import (QWebEnginePage, QWebEngineProfile, QWebEngineScript,  # noqa: E402
                                    QWebEngineSettings, QWebEngineUrlRequestInterceptor)
@@ -36,6 +46,9 @@ from PyQt6.QtWidgets import QApplication, QFileDialog, QMessageBox  # noqa: E402
 
 BASE_URL = "https://laundromat.invalid/"  # valid origin for localStorage/clipboard; never actually fetched
 ALLOWED_SCHEMES = {"data", "blob", "about", "qrc"}
+
+
+_FIRST_CALL = []
 
 
 class Bridge(QObject):
@@ -50,6 +63,9 @@ class Bridge(QObject):
         t0 = time.time()
         try:
             if route == "/api/status":
+                if not _FIRST_CALL:
+                    _FIRST_CALL.append(1)
+                    trace("page is up (first bridge call from the UI)")
                 out = api.status("native")
             else:
                 out = api.handle(route, json.loads(payload or "{}"))
@@ -120,11 +136,12 @@ def main():
     app = QApplication(sys.argv)
     app.setApplicationName("Laundromat")
     app.setDesktopFileName("laundromat")
+    trace("QApplication created")
     try:
         if core.engine is None:
             raise core.UserError("The pii-guard engine was not found at %s.\nInstall it there or set LAUNDROMAT_ENGINE_DIR."
                                  % core.ENGINE_DIR.replace(os.path.expanduser("~"), "~"))
-        core.self_test()
+        # the self-test now runs in the background (core.warmup) so the window is not delayed; washing waits for it
     except core.UserError as e:
         if SELFTEST:
             print("SELFTEST FAIL:", e)
@@ -170,8 +187,29 @@ def main():
         html = fh.read().decode("utf-8").replace("__TOKEN__", "native").replace("__VERSION__", api.VERSION)
     view.setWindowTitle("Laundromat")
     view.resize(1500, 920)
+    page.setBackgroundColor(QColor("#000000"))   # dark from the first frame, never a white flash
+    view.setStyleSheet("background:#000000")
+    page.loadFinished.connect(lambda ok: trace("page loaded (ok=%s)" % ok))
     page.setHtml(html, QUrl(BASE_URL))
     view.show()
+    trace("window shown")
+    core.warmup()   # self-test, OCR canary and face model, in the background
+
+    ready_timer = QTimer()
+
+    def poll_ready():
+        if not core.READY.is_set():
+            return
+        ready_timer.stop()
+        if core.READY_ERR:
+            if SELFTEST:
+                print("SELFTEST FAIL:", core.READY_ERR)
+                app.exit(2)
+            else:
+                QMessageBox.critical(view, "Laundromat", core.READY_ERR)
+                app.exit(2)
+    ready_timer.timeout.connect(poll_ready)
+    ready_timer.start(150)
 
     if SELFTEST:
         arg = lambda name: sys.argv[sys.argv.index(name) + 1] if name in sys.argv else None

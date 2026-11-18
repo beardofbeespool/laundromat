@@ -137,6 +137,26 @@ _line_w = 1460
 (ok if core._changed_word_runs([{"text": "a"}, {"text": "b"}], "<WITHHELD>") == [[0, 1]] else bad)("withheld line falls back to boxing the whole line")
 (ok if core._changed_word_runs([{"text": "x"}, {"text": "(1.2.3.4):"}, {"text": "y"}], "x (<IPV4>): y") == [[1]] else bad)("token diff isolates the changed word")
 
+# startup: warm-up runs in the background; status never blocks while checking; washing waits for the self-test and fails closed
+import time as _t
+import api as _api3
+core._TESS = None; core._FACES = None
+core.READY.clear(); core._WARMING = True
+t0 = _t.time(); st = _api3.status("native"); dt = _t.time() - t0
+(ok if dt < 0.3 and st["ocr"] is None and st["faces"] is None and st["ready"] is False else bad)("status returns at once while warming up (%.3fs, ocr/faces pending)" % dt)
+core.warmup()
+core.READY.wait(20)
+for _ in range(100):
+    if core._TESS is not None and core._FACES is not None: break
+    _t.sleep(0.1)
+st = _api3.status("native")
+(ok if st["ready"] and st["ocr"] is True and st["ready_err"] is None else bad)("background warm-up finishes: self-test ok, OCR canary ok (faces=%s)" % st["faces"])
+(ok if _api3.handle("/api/preview", {"text": "mail jane.doe@example.com"})["text"].count("<EMAIL>") == 1 else bad)("washing works after warm-up")
+core.READY_ERR = "forced failure"; core._WARMING = True
+try: _api3.handle("/api/preview", {"text": "x"}); bad("washing ran although the self-test failed")
+except core.UserError: ok("washing is refused when the startup self-test failed (fails closed)")
+core.READY_ERR = None; core._WARMING = False
+
 # regression: the "Name:" rule must stay on its own line (it once swallowed words from the next line)
 nm = core.wash_text("Name: Jordan Rivera\nthe next line stays intact\nDr Smith\nand this too")
 (ok if "the next line stays intact" in nm and "and this too" in nm and "Jordan" not in nm and "Smith" not in nm else bad)("name rule redacts the name but not following lines")

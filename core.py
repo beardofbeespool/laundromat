@@ -173,6 +173,44 @@ def counts():
             "blocked_token": str(getattr(engine, "BLOCKED", "<BLOCKED>"))}
 
 
+def warmup():
+    """Run the startup checks in the BACKGROUND so the window can appear immediately. API calls wait for the self-test
+    (api.handle -> wait_ready), so this still fails closed: nothing is washed until the canary passed."""
+    global _WARMING
+    _WARMING = True
+    READY.clear()
+
+    def run():
+        global READY_ERR
+        try:
+            self_test()
+            _trace("self-test ok")
+        except Exception as e:
+            READY_ERR = str(e) if isinstance(e, UserError) else "Startup self-test failed (%s)." % type(e).__name__
+            _trace("self-test FAILED")
+        READY.set()
+        try:
+            have_tesseract()
+            _trace("ocr canary done (%s)" % _TESS)
+        except Exception:
+            pass
+        try:
+            faces_available()
+            _trace("face model ready (%s)" % _FACES)
+        except Exception:
+            pass
+    threading.Thread(target=run, daemon=True).start()
+
+
+def wait_ready(timeout=60):
+    if not _WARMING:
+        return
+    if not READY.wait(timeout):
+        raise UserError("Still starting up; try again in a moment.")
+    if READY_ERR:
+        raise UserError(READY_ERR)
+
+
 def self_test():
     out = wash_text("mail jane.doe@example.com ip 192.168.77.5 pw=hunter2secret ssn 123-98-3550 "
                     "tel (555) 123-4567 card 4111 1111 1111 1111 Name: Pete Smith")
@@ -325,16 +363,49 @@ def png_bytes(img):
 
 
 # ---- faces: YuNet through OpenCV. Offline, optional, pinned by SHA-256. Faces only (not bodies).
-try:
-    import cv2
-    import numpy as np
-    try:
-        cv2.setLogLevel(0)
-    except Exception:
-        pass
-except Exception:
-    cv2 = None
-    np = None
+cv2 = None
+np = None
+_CV_TRIED = _NP_TRIED = False
+TRACE_HOOK = None
+_WARMING = False
+READY = threading.Event()   # set when the startup self-test has finished (see warmup())
+READY_ERR = None
+
+
+def _trace(msg):
+    if TRACE_HOOK:
+        TRACE_HOOK(msg)
+
+
+def _numpy():
+    """numpy is imported on first use, not at startup (it costs ~0.2 s, more from a cold compressed AppImage)."""
+    global np, _NP_TRIED
+    if not _NP_TRIED:
+        _NP_TRIED = True
+        try:
+            import numpy as _n
+            np = _n
+        except Exception:
+            np = None
+    return np
+
+
+def _cv():
+    global cv2, _CV_TRIED
+    if not _CV_TRIED:
+        _CV_TRIED = True
+        if _numpy() is not None:
+            try:
+                import cv2 as _c
+                try:
+                    _c.setLogLevel(0)
+                except Exception:
+                    pass
+                cv2 = _c
+            except Exception:
+                cv2 = None
+    return cv2
+
 
 MODEL_PATH = os.path.join(HERE, "models", "face_detection_yunet_2023mar.onnx")
 MODEL_SUMS = os.path.join(HERE, "models", "SHA256SUMS")
@@ -355,14 +426,14 @@ def _model_ok():
 
 
 def _yunet(w, h):
-    return cv2.FaceDetectorYN.create(MODEL_PATH, "", (w, h), 0.6, 0.3, 5000)
+    return _cv().FaceDetectorYN.create(MODEL_PATH, "", (w, h), 0.6, 0.3, 5000)
 
 
 def faces_available():
     global _FACES
     if _FACES is None:
         _FACES = False
-        if cv2 is not None and np is not None and _model_ok():
+        if _cv() is not None and _numpy() is not None and _model_ok():
             try:
                 _yunet(64, 64).detect(np.zeros((64, 64, 3), np.uint8))
                 _FACES = True
@@ -373,13 +444,15 @@ def faces_available():
 
 def detect_faces(img):
     """-> [(x, y, w, h, score)] in image pixels. Needs faces_available()."""
+    _numpy()
+    cv = _cv()
     arr = np.ascontiguousarray(np.asarray(img.convert("RGB"))[:, :, ::-1])
     H, W = arr.shape[:2]
     scales = [2400.0 / max(W, H)] if max(W, H) > 2400 else ([1.0, 2.0] if max(W, H) < 1000 else [1.0])
     found = []
     for sc in scales:
-        im = arr if sc == 1.0 else cv2.resize(arr, None, fx=sc, fy=sc,
-                                              interpolation=cv2.INTER_CUBIC if sc > 1 else cv2.INTER_AREA)
+        im = arr if sc == 1.0 else cv.resize(arr, None, fx=sc, fy=sc,
+                                             interpolation=cv.INTER_CUBIC if sc > 1 else cv.INTER_AREA)
         _, faces = _yunet(im.shape[1], im.shape[0]).detect(im)
         for f in ([] if faces is None else faces):
             found.append((max(0.0, float(f[0]) / sc), max(0.0, float(f[1]) / sc), float(f[2]) / sc, float(f[3]) / sc, float(f[-1])))  # plain floats, not numpy
@@ -458,7 +531,7 @@ def _poly_mask(local, w, h):
     and leaves holes.) Boundary pixels are always included. Scanline over pixel centres."""
     edge = Image.new("L", (w, h), 0)
     ImageDraw.Draw(edge).polygon(local, outline=255)
-    if np is None:  # no numpy: fall back to Pillow's fill (even-odd) plus the boundary
+    if _numpy() is None:  # no numpy: fall back to Pillow's fill (even-odd) plus the boundary
         fill = Image.new("L", (w, h), 0)
         ImageDraw.Draw(fill).polygon(local, fill=255, outline=255)
         return ImageChops.lighter(fill, edge)

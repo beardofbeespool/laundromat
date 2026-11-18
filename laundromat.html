@@ -43,7 +43,7 @@ body::after{content:"";position:fixed;inset:0;pointer-events:none;background:rep
 #spark{white-space:pre;font-size:16px;line-height:1;letter-spacing:0}
 #clock{font-size:15px;color:var(--acc)}
 .dot{display:inline-block;width:.7em;text-align:center}
-.ok{color:var(--g1)}.bad{color:var(--g5)}
+.ok{color:var(--g1)}.bad{color:var(--g5)}.pend{color:var(--g4)}
 
 /* panes */
 #split{display:grid;grid-template-columns:var(--lw,1fr) 14px minmax(0,1fr);min-height:0}
@@ -324,11 +324,15 @@ function renderStats(){
    '<div class="row"><span class="k">session allows</span><span class="v">'+S.session_allows+'</span></div>'+
    (last.withheld?'<hr><div class="row"><span class="bad">WITHHELD</span><span class="bad">not safe</span></div>':'');
 }
+let statusTries=0;
 async function status(){
   try{const s=await api("/api/status");S=s;BLOCKED=(s.blocked_token||"").replace(/[<>]/g,"")||"BLOCKED";
     $("st-eng").innerHTML='engine <span class="dot '+(s.engine?"ok":"bad")+'">●</span>';
-    $("st-ocr").innerHTML='ocr <span class="dot '+(s.ocr?"ok":"bad")+'">●</span>';
-    $("st-faces").innerHTML='faces <span class="dot '+(s.faces?"ok":"bad")+'">●</span>';
+    const st3=v=>v===null||v===undefined?"pend":(v?"ok":"bad");
+    $("st-ocr").innerHTML='ocr <span class="dot '+st3(s.ocr)+'">●</span>';
+    $("st-faces").innerHTML='faces <span class="dot '+st3(s.faces)+'">●</span>';
+    if(s.ready_err)log(s.ready_err,"e");
+    if((s.ocr===null||s.faces===null||s.ready===false)&&statusTries++<80)setTimeout(status,500);
     $("st-net").innerHTML=(s.bind==="native"?"native · no port":s.bind.startsWith("127.")||s.bind.startsWith("localhost")?"local-only":"lan "+(s.auth?"(auth)":"(NO AUTH)"))+' <span class="dot ok">●</span>';
   }catch(e){log("server unreachable: "+e.message,"e")}
   renderStats();
