@@ -2,6 +2,11 @@
 
 Versioning: semver. Every release = a commit, an annotated `vX.Y.Z` tag, and an AppImage (+ sha256) attached to the Gitea release.
 
+## 0.2.8
+- Fix: the flagged banner pushed the clean pane's text down, so lines no longer lined up with the dirty pane. The banner now sits in a strip
+  above BOTH panes (explicit grid rows, no gap when hidden), so line N is at the same height in both panes whether or not it is showing.
+  The container self-test now measures both panes' text tops/heights with the banner showing and fails if they differ.
+
 ## 0.2.7
 - UI: a flagged result can no longer be missed. Solid red banner across the clean pane (what was flagged, how many likely spots are outlined),
   pulsing red border on the pane (static under prefers-reduced-motion), a red warning mark next to each flagged file in the windows list

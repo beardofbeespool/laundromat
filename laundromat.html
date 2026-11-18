@@ -20,7 +20,10 @@ body::after{content:"";position:fixed;inset:0;pointer-events:none;background:rep
 @media (prefers-reduced-motion:reduce){body::after{display:none}.cur{animation:none!important}}
 #app{display:grid;grid-template-rows:auto minmax(0,1fr) auto;height:100vh;gap:14px;padding:16px 12px 8px}
 #mid{display:grid;grid-template-columns:minmax(0,1fr) 300px;gap:14px;min-height:0}
-#left{display:grid;grid-template-rows:minmax(0,1fr) 138px;gap:14px;min-height:0}
+#left{display:grid;grid-template-rows:auto minmax(0,1fr) 138px;gap:0 14px;min-height:0}
+#left>#flagbar{grid-row:1}
+#left>#split{grid-row:2;margin-bottom:14px}
+#left>.p-con{grid-row:3}
 #side{display:flex;flex-direction:column;gap:14px;min-height:0}
 @media (max-width:900px){#mid{grid-template-columns:1fr;overflow:auto}#side{flex-direction:row;flex-wrap:wrap}body{overflow:auto}#app{height:auto}}
 
@@ -55,7 +58,7 @@ body::after{content:"";position:fixed;inset:0;pointer-events:none;background:rep
 #live{word-break:normal}
 .ph{background:var(--ph-bg);color:var(--ph-fg);border-radius:3px;padding:0 2px;text-shadow:none}
 .blk{background:var(--blk-bg);color:#fff;border-radius:3px;padding:0 2px;text-shadow:none}
-#flagbar{display:none;margin:14px 10px 0;padding:7px 12px;background:#b02a37;color:#fff;font-weight:700;border-radius:6px;text-shadow:none;line-height:1.35}
+#flagbar{display:none;margin:0 0 14px;padding:7px 12px;background:#b02a37;color:#fff;font-weight:700;border-radius:6px;text-shadow:none;line-height:1.35}
 .panel.p-clean.flagged{--bc:#ff4d4d;animation:flagpulse 1.4s ease-in-out infinite}
 @keyframes flagpulse{0%,100%{box-shadow:0 0 0 1px #ff4d4d,0 0 6px rgba(255,77,77,.35)}50%{box-shadow:0 0 0 2px #ff4d4d,0 0 20px rgba(255,77,77,.85)}}
 @media (prefers-reduced-motion:reduce){.panel.p-clean.flagged{animation:none;box-shadow:0 0 0 2px #ff4d4d}}
@@ -143,6 +146,7 @@ input[type=color]{width:52px;height:30px;padding:0;border:1px solid var(--acc);b
 
   <div id="mid">
     <div id="left">
+      <div id="flagbar" role="alert"></div>
       <div id="split" class="sync">
         <section class="panel p-dirty">
           <div class="t"><i>┤</i><sup>1</sup><span class="hk">d</span>irty <span style="color:var(--dim)">· stays in this browser</span><i>├</i></div>
@@ -152,7 +156,6 @@ input[type=color]{width:52px;height:30px;padding:0;border:1px solid var(--acc);b
         <div id="vsplit" title="drag to resize · double-click to reset"></div>
         <section class="panel p-clean">
           <div class="t"><i>┤</i><sup>2</sup><span class="hk">c</span>lean <span id="livestat" style="color:var(--dim)"></span><i>├</i></div>
-          <div id="flagbar" role="alert"></div>
           <div id="live"></div>
         </section>
       </div>

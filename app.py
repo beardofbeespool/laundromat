@@ -256,6 +256,25 @@ def main():
                 page.runJavaScript(js, cb)
             QTimer.singleShot(15000, check_editor)
 
+        def align_stage(next_stage):
+            """Regression: the flagged banner once pushed the clean pane's text down so the two panes' lines no longer lined up."""
+            page.runJavaScript("window.__forceFlag='possible PII remained (email)';preview(true);0")
+            measure = ("JSON.stringify({ta:document.getElementById('ta').getBoundingClientRect().top,"
+                       "live:document.getElementById('live').getBoundingClientRect().top,"
+                       "banner:document.getElementById('flagbar').style.display,"
+                       "h1:document.getElementById('ta').getBoundingClientRect().height,"
+                       "h2:document.getElementById('live').getBoundingClientRect().height})")
+
+            def cb2(raw):
+                d = json.loads(raw)
+                aligned = abs(d["ta"] - d["live"]) < 1.0 and abs(d["h1"] - d["h2"]) < 1.0
+                print("lines aligned across both panes with the flagged banner showing:", "yes" if aligned and d["banner"] == "block" else "NO",
+                      "(banner=%s, top diff=%.1fpx, height diff=%.1fpx)" % (d["banner"], abs(d["ta"] - d["live"]), abs(d["h1"] - d["h2"])))
+                state["good"] = state["good"] and aligned and d["banner"] == "block"
+                page.runJavaScript("window.__forceFlag=null;preview(true);0")
+                QTimer.singleShot(600, next_stage)
+            QTimer.singleShot(1800, lambda: page.runJavaScript(measure, cb2))
+
         def check():
             js = ("JSON.stringify({live:document.getElementById('live').innerText,"
                   "eng:!!document.querySelector('#st-eng .ok'),ocr:!!document.querySelector('#st-ocr .ok'),"
@@ -281,7 +300,7 @@ def main():
                     state["good"] = state["good"] and img_ok
                 print("faces available (OpenCV + pinned model):", core.faces_available())
                 state["good"] = state["good"] and (core.faces_available() or not expect_faces)
-                editor_stage() if editor_img else finish()
+                align_stage(editor_stage if editor_img else finish)
             page.runJavaScript(js, cb)
 
         def poll_demo():  # wait for the page, then click "load demo"
