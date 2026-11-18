@@ -55,6 +55,14 @@ body::after{content:"";position:fixed;inset:0;pointer-events:none;background:rep
 #live{word-break:normal}
 .ph{background:var(--ph-bg);color:var(--ph-fg);border-radius:3px;padding:0 2px;text-shadow:none}
 .blk{background:var(--blk-bg);color:#fff;border-radius:3px;padding:0 2px;text-shadow:none}
+#flagbar{display:none;margin:14px 10px 0;padding:7px 12px;background:#b02a37;color:#fff;font-weight:700;border-radius:6px;text-shadow:none;line-height:1.35}
+.panel.p-clean.flagged{--bc:#ff4d4d;animation:flagpulse 1.4s ease-in-out infinite}
+@keyframes flagpulse{0%,100%{box-shadow:0 0 0 1px #ff4d4d,0 0 6px rgba(255,77,77,.35)}50%{box-shadow:0 0 0 2px #ff4d4d,0 0 20px rgba(255,77,77,.85)}}
+@media (prefers-reduced-motion:reduce){.panel.p-clean.flagged{animation:none;box-shadow:0 0 0 2px #ff4d4d}}
+#livestat.flag{color:#ff6b6b;font-weight:700}
+.flagpill{background:#b02a37;color:#fff;border-radius:4px;padding:0 6px;font-weight:700;text-shadow:none}
+.wflag{color:#ff6b6b;font-weight:700;margin-left:4px}
+.item.sel .wflag{color:#fff;background:#b02a37;border-radius:3px;padding:0 3px}
 .sus{background:#b02a37;color:#fff;border-radius:3px;padding:0 2px;text-shadow:none;outline:1px solid #ff8a80}
 .held{background:#b02a37;color:#fff;font-weight:700;border-radius:3px;padding:0 2px;text-shadow:none}
 .t label{cursor:pointer;color:var(--dim)}.t input{accent-color:var(--acc);vertical-align:-2px}
@@ -123,7 +131,7 @@ input[type=color]{width:52px;height:30px;padding:0;border:1px solid var(--acc);b
 
   <section class="panel" id="top">
     <div class="t"><i>┤</i><sup>0</sup><span class="hk">l</span>aundromat <span style="color:var(--dim)">v__VERSION__</span><i>├</i></div>
-    <div class="t r"><i>┤</i><span id="st-eng">engine <span class="dot bad">●</span></span> <span id="st-ocr">ocr <span class="dot bad">●</span></span> <span id="st-faces">faces <span class="dot bad">●</span></span> <span id="st-net">local-only <span class="dot ok">●</span></span><i>├</i></div>
+    <div class="t r"><i>┤</i><span id="st-eng">engine <span class="dot bad">●</span></span> <span id="st-ocr">ocr <span class="dot bad">●</span></span> <span id="st-faces">faces <span class="dot bad">●</span></span> <span id="st-flag"></span><span id="st-net">local-only <span class="dot ok">●</span></span><i>├</i></div>
     <div>
       <pre id="logo">╦  ╔═╗╦ ╦╔╗╔╔╦╗╦═╗╔═╗╔╦╗╔═╗╔╦╗
 ║  ╠═╣║ ║║║║ ║║╠╦╝║ ║║║║╠═╣ ║
@@ -144,6 +152,7 @@ input[type=color]{width:52px;height:30px;padding:0;border:1px solid var(--acc);b
         <div id="vsplit" title="drag to resize · double-click to reset"></div>
         <section class="panel p-clean">
           <div class="t"><i>┤</i><sup>2</sup><span class="hk">c</span>lean <span id="livestat" style="color:var(--dim)"></span><i>├</i></div>
+          <div id="flagbar" role="alert"></div>
           <div id="live"></div>
         </section>
       </div>
@@ -343,11 +352,24 @@ async function status(){
 /* ---------- windows (tabs) ---------- */
 let wins=[{name:"scratch",text:""}],cur=0;
 function saveCur(){wins[cur].text=$("ta").value}
+function updateFlagPill(){const n=wins.filter(w=>w.flag).length;$("st-flag").innerHTML=n?'<span class="flagpill">⚠ '+n+' flagged</span> ':""}
+function setFlagBar(r,n){const bar=$("flagbar"),pane=document.querySelector(".p-clean");
+  if(r.flagged||r.withheld){bar.style.display="block";
+    bar.textContent=r.withheld?"⛔ NO OUTPUT · "+r.why:"⚠ FLAGGED · "+r.why+" · "+(n?n+" likely spot"+(n>1?"s":"")+" outlined in red":"the engine did not say where, check it by eye")+" · review before you copy or download";
+    pane.classList.add("flagged")}
+  else{bar.style.display="none";pane.classList.remove("flagged")}
+  $("livestat").classList.toggle("flag",!!(r.flagged||r.withheld))}
+function forceFlag(r){ /* dev hook for screenshots: #flagdemo forces a flagged result with a fake leftover */
+  if(window.__forceFlag){r.flagged=true;r.why=window.__forceFlag;r.text+="\nleftover example: someone@example.org"}return r}
+async function checkWin(w){ /* flag status of a window that is not the current one (e.g. several dropped files) */
+  const t=w.text;if(!t.trim()||t.length>2e6){w.flag="";return}
+  try{const r=forceFlag(await api("/api/preview",{text:t}));w.flag=r.flagged?r.why:(r.withheld?"withheld: "+r.why:"");renderWins();updateFlagPill()}catch(e){}}
 function renderWins(){
   const w=$("wins");w.innerHTML="";
   wins.forEach((x,i)=>{const d=document.createElement("div");d.className="item"+(i===cur?" sel":"");
-    d.innerHTML='<span>'+i+':'+esc(x.name)+(i===cur?"*":"")+'</span>'+(wins.length>1?'<span class="x">✕</span>':"");
+    d.innerHTML='<span>'+i+':'+esc(x.name)+(i===cur?"*":"")+(x.flag?'<span class="wflag" title="'+esc(x.flag)+'">⚠</span>':"")+'</span>'+(wins.length>1?'<span class="x">✕</span>':"");
     d.onclick=e=>{if(e.target.classList.contains("x")){closeWin(i);return}switchWin(i)};w.appendChild(d)});
+  updateFlagPill();
 }
 function switchWin(i){saveCur();cur=i;$("ta").value=wins[i].text;renderWins();preview(true)}
 function newWin(name,text){saveCur();wins.push({name:name||"scratch-"+wins.length,text:text||""});cur=wins.length-1;$("ta").value=wins[cur].text;renderWins();preview(true)}
@@ -363,11 +385,14 @@ function preview(now){
   clearTimeout(timer);
   timer=setTimeout(async()=>{
     const my=++seq,t=$("ta").value;
-    if(!t.trim()){$("live").textContent="";$("livestat").textContent="";lastOut="";last={red:0,sec:0,bl:0,lines:0,chars:0,withheld:false,flagged:false,why:""};renderStats();return}
-    try{const r=await api("/api/preview",{text:t});if(my!==seq)return;
+    if(!t.trim()){$("live").textContent="";$("livestat").textContent="";wins[cur].flag="";setFlagBar({},0);renderWins();lastOut="";last={red:0,sec:0,bl:0,lines:0,chars:0,withheld:false,flagged:false,why:""};renderStats();return}
+    try{const r=forceFlag(await api("/api/preview",{text:t}));if(my!==seq)return;
       lastOut=r.text;last={red:r.redactions,sec:r.secret_hits,bl:r.blacklist_hits,lines:t.split("\n").length,chars:t.length,withheld:r.withheld,flagged:r.flagged,why:r.why};
-      $("live").innerHTML=ph(r.flagged?markSuspects(esc(r.text),r.why):esc(r.text));
-      $("livestat").textContent=r.withheld?"· WITHHELD: "+r.why:(r.flagged?"· ⚠ FLAGGED: "+r.why+" - red outlines = likely leftovers, review before use":"· "+r.redactions+" redactions");
+      const marked=r.flagged?markSuspects(esc(r.text),r.why):esc(r.text);
+      $("live").innerHTML=ph(marked);
+      wins[cur].flag=r.flagged?r.why:(r.withheld?"withheld: "+r.why:"");
+      setFlagBar(r,(marked.match(/class="sus"/g)||[]).length);renderWins();
+      $("livestat").textContent=r.withheld?"· WITHHELD: "+r.why:(r.flagged?"· ⚠ FLAGGED":"· "+r.redactions+" redactions");
       pushSpark(r.redactions);renderStats();
     }catch(e){if(my===seq){last.withheld=true;$("live").textContent="engine error: "+e.message+" (output blocked)";renderStats()}}
   },now?0:250);
@@ -429,6 +454,7 @@ function handleFiles(list){
     else{const r=new FileReader();r.onload=()=>{const t=String(r.result);
         if(t.includes("\u0000")||t.includes("�")&&t.split("�").length>20){log(f.name+": not a text file, skipped","w");return}
         if(wins.length===1&&!wins[0].text&&wins[0].name==="scratch"){wins[0]={name:f.name,text:t};cur=0;$("ta").value=t;renderWins();preview(true)}else newWin(f.name,t);
+        checkWin(wins[cur]);
         log("loaded "+f.name+" ("+t.length+" chars)")};r.readAsText(f)}
   }
   if(imgQueue.length&&!$("imgdlg").open)nextImage();
@@ -652,7 +678,7 @@ document.addEventListener("keydown",e=>{if(!e.altKey||e.ctrlKey||e.metaKey)retur
 /* ---------- go ---------- */
 renderWins();renderStats();status();
 log("laundromat ready. everything runs locally. dirty in, clean out.","g");
-{const hs=location.hash.slice(1).split(",");const th=hs.find(x=>THEMES.includes(x));if(th)setTheme(th);if(hs.includes("demo"))loadDemo();if(hs.includes("shot"))new Image().src="/_wait"}
+{const hs=location.hash.slice(1).split(",");const th=hs.find(x=>THEMES.includes(x));if(th)setTheme(th);if(hs.includes("demo"))loadDemo();if(hs.includes("flagdemo")){window.__forceFlag="possible PII remained (email)"}if(hs.includes("shot"))new Image().src="/_wait"}
 </script>
 </body>
 </html>

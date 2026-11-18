@@ -2,6 +2,13 @@
 
 Versioning: semver. Every release = a commit, an annotated `vX.Y.Z` tag, and an AppImage (+ sha256) attached to the Gitea release.
 
+## 0.2.7
+- UI: a flagged result can no longer be missed. Solid red banner across the clean pane (what was flagged, how many likely spots are outlined),
+  pulsing red border on the pane (static under prefers-reduced-motion), a red warning mark next to each flagged file in the windows list
+  (every dropped/opened file is checked in the background), a "N flagged" badge in the header, and a FLAGGED row in the stats panel.
+  The pane title just says FLAGGED now (the old long text collided with the stats panel).
+- Housekeeping: the project folder is now `laundromat` (was `safe-chat`) to match the repo.
+
 ## 0.2.6
 - Change: when the engine suspects something remained ("possible PII remained (email)") the app no longer replaces the whole output with a
   "withheld" marker. It shows the REDACTED text with a warning (FLAGGED in the header, stats and console), outlines likely leftovers in red

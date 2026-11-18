@@ -40,3 +40,16 @@ if (fail) process.exitCode = 1;
   ok2(JSON.stringify(toggleIn(new Set([1, 2]), 2)) === "[1]" && JSON.stringify(toggleIn(new Set([1]), 4)) === "[1,4]", "ctrl-click toggles membership");
   if (f2) process.exitCode = 1;
 }
+
+// ---- leftover outlining (markSuspects, from the page)
+{
+  const src3 = grab(/function markSuspects\([\s\S]*?\n  rules\.forEach[^\n]*\n/);
+  const markSuspects = new Function(src3 + "; return markSuspects;")();
+  let f3 = 0; const ok3 = (c, m) => { console.log((c ? "ok   " : "FAIL ") + m); if (!c) f3 = 1; };
+  const em = markSuspects("mail someone@example.org now", "possible PII remained (email)");
+  ok3(em.includes('<span class="sus">someone@example.org</span>'), "an email-shaped leftover is outlined when the engine says email");
+  ok3(markSuspects("mail someone@example.org", "possible PII remained (IP address)") === "mail someone@example.org", "nothing is outlined for a category it was not told about");
+  const ip = markSuspects("host 10.20.30.40 and &lt;IPV4&gt;", "possible PII remained (IP address)");
+  ok3(ip.includes('<span class="sus">10.20.30.40</span>') && ip.includes("&lt;IPV4&gt;"), "an IP leftover is outlined, placeholders are left alone");
+  if (f3) process.exitCode = 1;
+}
