@@ -34,6 +34,7 @@ MAX_TEXT_BYTES = 8_000_000
 PH_RE = re.compile(r"<[A-Z0-9_]+>")
 ENGINE_LOCK = threading.Lock()
 SESSION_BLOCK = []  # memory only; never written anywhere
+STRICT = False      # True (CLI --strict, tools/wash): a suspected leftover withholds ALL output. False: best effort + a warning.
 
 
 class UserError(Exception):
@@ -56,8 +57,12 @@ def apply_session_block(text):
     return text
 
 
-def sanitize_info(text):
-    """-> (washed_text, info). info['withheld'] means the engine won't vouch for the output."""
+def sanitize_info(text, strict=None):
+    """-> (washed_text, info).
+    info['withheld']: nothing usable (engine error, or strict mode with a suspected leftover); text is a marker.
+    info['flagged']:  best effort. The text IS redacted but the engine suspects something remained (info['why']): show it WITH a warning."""
+    if strict is None:
+        strict = STRICT
     if engine is None:
         raise WashError("pii-guard engine not importable (looked in %s)." % ENGINE_DIR.replace(os.path.expanduser("~"), "~"))
     text = text.replace("\x00", "")
@@ -65,18 +70,24 @@ def sanitize_info(text):
         return text, {"withheld": False, "why": "", "secret_hits": 0, "blacklist_hits": 0}
     try:
         with ENGINE_LOCK:
-            out, info = engine.cleanse_text(text)
+            try:
+                out, info = engine.cleanse_text(text, best_effort=not strict)
+            except TypeError:  # an engine without best_effort support: strict behaviour
+                out, info = engine.cleanse_text(text)
     except Exception:
         raise WashError("Engine error; nothing was returned.")
+    info = dict(info, flagged=False)
     if info.get("withheld"):
-        return out, info
+        if strict or out.startswith("[output withheld:"):
+            return out, info  # marker only: nothing usable
+        info.update(withheld=False, flagged=True)  # best effort: usable text plus a warning
     out = apply_extras(out, list(getattr(engine, "SESSION_ALLOW", [])))
     return apply_session_block(out), info  # block wins over allow
 
 
 def wash_text(text):
-    """Strict: raises if the engine withholds."""
-    out, info = sanitize_info(text)
+    """Strict: raises if the engine withholds or flags anything (used by the self-test)."""
+    out, info = sanitize_info(text, strict=True)
     if info.get("withheld"):
         raise WashError("Withheld: may still contain PII (%s)." % (info.get("why") or "unspecified"))
     return out

@@ -5,5 +5,6 @@ export APPDIR="$HERE"
 export PATH="$HERE/usr/bin:$PATH"
 export LD_LIBRARY_PATH="$HERE/usr/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
 export TESSDATA_PREFIX="$HERE/usr/share/tessdata"
+export QTWEBENGINE_LOCALES_PATH="$HERE/usr/python/lib/python3.13/site-packages/PyQt6/Qt6/translations/qtwebengine_locales"
 export QTWEBENGINE_DISABLE_SANDBOX=1   # no setuid chrome-sandbox in an AppImage; the window only shows its own page and blocks all network
 exec "$HERE/usr/python/bin/python3" -I "$HERE/usr/share/laundromat/app.py" "$@"

@@ -55,6 +55,7 @@ body::after{content:"";position:fixed;inset:0;pointer-events:none;background:rep
 #live{word-break:normal}
 .ph{background:var(--ph-bg);color:var(--ph-fg);border-radius:3px;padding:0 2px;text-shadow:none}
 .blk{background:var(--blk-bg);color:#fff;border-radius:3px;padding:0 2px;text-shadow:none}
+.sus{background:#b02a37;color:#fff;border-radius:3px;padding:0 2px;text-shadow:none;outline:1px solid #ff8a80}
 .held{background:#b02a37;color:#fff;font-weight:700;border-radius:3px;padding:0 2px;text-shadow:none}
 .t label{cursor:pointer;color:var(--dim)}.t input{accent-color:var(--acc);vertical-align:-2px}
 
@@ -309,7 +310,7 @@ pushSpark(0);
 /* ---------- stats ---------- */
 function meter(p,w){w=w||22;const n=Math.round(Math.max(0,Math.min(100,p))/100*w);let h='<span class="meter">';
   for(let i=0;i<w;i++){h+=i<n?'<span class="mfill'+(1+Math.min(4,Math.floor(i*5/w)))+'">■</span>':'<span class="mempty">■</span>'}return h+"</span>"}
-let S={blacklist:0,session_blocks:0,session_allows:0},last={red:0,sec:0,bl:0,lines:0,chars:0,withheld:false};
+let S={blacklist:0,session_blocks:0,session_allows:0},last={red:0,sec:0,bl:0,lines:0,chars:0,withheld:false,flagged:false,why:""};
 function renderStats(){
   const dirt=last.lines?Math.min(100,Math.round(100*last.red/Math.max(1,last.lines))):0;
   $("stats").innerHTML=
@@ -322,7 +323,8 @@ function renderStats(){
    '<hr><div class="row"><span class="k">blacklisted terms</span><span class="v">'+S.blacklist+'</span></div>'+
    '<div class="row"><span class="k">session blocks</span><span class="v">'+S.session_blocks+'</span></div>'+
    '<div class="row"><span class="k">session allows</span><span class="v">'+S.session_allows+'</span></div>'+
-   (last.withheld?'<hr><div class="row"><span class="bad">WITHHELD</span><span class="bad">not safe</span></div>':'');
+   (last.withheld?'<hr><div class="row"><span class="bad">WITHHELD</span><span class="bad">no output</span></div>':'')+
+   (last.flagged?'<hr><div class="row"><span class="pend">FLAGGED</span><span class="pend">review</span></div>':'');
 }
 let statusTries=0;
 async function status(){
@@ -353,15 +355,19 @@ function closeWin(i){saveCur();wins.splice(i,1);if(i<cur)cur--;if(cur>=wins.leng
 
 /* ---------- live preview ---------- */
 let timer=null,seq=0,lastOut="";
+/* when the engine suspects a leftover, outline likely culprits in the clean pane (client-side guess from its category names) */
+function markSuspects(html,why){
+  const rules=[["email",/[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+/g],["IP address",/\b\d{1,3}(?:\.\d{1,3}){3}\b/g],["MAC address",/\b(?:[0-9A-Fa-f]{2}[:-]){5}[0-9A-Fa-f]{2}\b/g],["UUID",/\b[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}\b/g]];
+  rules.forEach(([k,rx])=>{if(why.includes(k))html=html.replace(rx,m=>'<span class="sus">'+m+'</span>')});return html}
 function preview(now){
   clearTimeout(timer);
   timer=setTimeout(async()=>{
     const my=++seq,t=$("ta").value;
-    if(!t.trim()){$("live").textContent="";$("livestat").textContent="";lastOut="";last={red:0,sec:0,bl:0,lines:0,chars:0,withheld:false};renderStats();return}
+    if(!t.trim()){$("live").textContent="";$("livestat").textContent="";lastOut="";last={red:0,sec:0,bl:0,lines:0,chars:0,withheld:false,flagged:false,why:""};renderStats();return}
     try{const r=await api("/api/preview",{text:t});if(my!==seq)return;
-      lastOut=r.text;last={red:r.redactions,sec:r.secret_hits,bl:r.blacklist_hits,lines:t.split("\n").length,chars:t.length,withheld:r.withheld};
-      $("live").innerHTML=ph(esc(r.text));
-      $("livestat").textContent=r.withheld?"· WITHHELD: "+r.why:"· "+r.redactions+" redactions";
+      lastOut=r.text;last={red:r.redactions,sec:r.secret_hits,bl:r.blacklist_hits,lines:t.split("\n").length,chars:t.length,withheld:r.withheld,flagged:r.flagged,why:r.why};
+      $("live").innerHTML=ph(r.flagged?markSuspects(esc(r.text),r.why):esc(r.text));
+      $("livestat").textContent=r.withheld?"· WITHHELD: "+r.why:(r.flagged?"· ⚠ FLAGGED: "+r.why+" - red outlines = likely leftovers, review before use":"· "+r.redactions+" redactions");
       pushSpark(r.redactions);renderStats();
     }catch(e){if(my===seq){last.withheld=true;$("live").textContent="engine error: "+e.message+" (output blocked)";renderStats()}}
   },now?0:250);
@@ -403,10 +409,10 @@ $("termdlg").addEventListener("close",async()=>{if($("termdlg").returnValue!=="o
 /* ---------- output actions ---------- */
 function download(name,blob){const a=document.createElement("a");a.href=URL.createObjectURL(blob);a.download=name;document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},500)}
 function cleanName(n){const i=n.lastIndexOf(".");return i>0?n.slice(0,i)+".clean"+n.slice(i):n+".clean.txt"}
-async function actCopy(){if(last.withheld){log("withheld: output may still contain PII. nothing copied.","e");return}
-  try{await navigator.clipboard.writeText(lastOut);log("copied "+lastOut.length+" chars of clean text","g")}catch(e){log("clipboard blocked by browser","e")}}
-function actDownload(){if(last.withheld){log("withheld: nothing downloaded","e");return}if(!lastOut){log("nothing to download","w");return}
-  const n=wins[cur].name;download(cleanName(n.includes(".")?n:n+".txt"),new Blob([lastOut],{type:"text/plain"}));log("downloaded "+cleanName(n.includes(".")?n:n+".txt"),"g")}
+async function actCopy(){if(last.withheld){log("nothing to copy: the engine returned no usable output ("+last.why+")","e");return}
+  try{await navigator.clipboard.writeText(lastOut);if(last.flagged)log("copied "+lastOut.length+" chars, FLAGGED: "+last.why+" - review it","w");else log("copied "+lastOut.length+" chars of clean text","g")}catch(e){log("clipboard blocked by browser","e")}}
+function actDownload(){if(last.withheld){log("nothing to download: the engine returned no usable output ("+last.why+")","e");return}if(!lastOut){log("nothing to download","w");return}
+  const n=wins[cur].name,nm=cleanName(n.includes(".")?n:n+".txt");download(nm,new Blob([lastOut],{type:"text/plain"}));log("downloaded "+nm+(last.flagged?" (FLAGGED: "+last.why+" - review it)":""),last.flagged?"w":"g")}
 $("b-copy").onclick=actCopy;$("b-dl").onclick=actDownload;
 $("b-clear").onclick=()=>{$("ta").value="";saveCur();preview(true);log("window cleared")};
 $("b-new").onclick=()=>newWin();

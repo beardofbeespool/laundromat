@@ -132,6 +132,13 @@ window.__bridgePromise=new Promise(function(res){new QWebChannel(qt.webChannelTr
 
 
 def main():
+    try:  # point QtWebEngine at its locale data explicitly (a missing en-US.pak made Chromium print pages of warnings)
+        import PyQt6 as _pq
+        _loc = os.path.join(os.path.dirname(_pq.__file__), "Qt6", "translations", "qtwebengine_locales")
+        if os.path.isdir(_loc):
+            os.environ.setdefault("QTWEBENGINE_LOCALES_PATH", _loc)
+    except Exception:
+        pass
     QCoreApplication.setAttribute(Qt.ApplicationAttribute.AA_ShareOpenGLContexts)
     app = QApplication(sys.argv)
     app.setApplicationName("Laundromat")
@@ -190,6 +197,8 @@ def main():
     page.setBackgroundColor(QColor("#000000"))   # dark from the first frame, never a white flash
     view.setStyleSheet("background:#000000")
     page.loadFinished.connect(lambda ok: trace("page loaded (ok=%s)" % ok))
+    page.loadStarted.connect(lambda: trace("page load started"))
+    page.renderProcessPidChanged.connect(lambda pid: trace("browser engine renderer process started"))
     page.setHtml(html, QUrl(BASE_URL))
     view.show()
     trace("window shown")

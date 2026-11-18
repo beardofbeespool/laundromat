@@ -13,7 +13,7 @@ Edits to `laundromat.html` apply on browser reload. Python edits need `./run.sh`
 Side-by-side DIRTY (stays in the browser) and CLEAN (live), synced scrolling (tick box), draggable divider, tmux-style windows, drag-and-drop files, console log, stats meters.
 Actions (Alt+letter): blacklist selection (hashed, persistent) · add terms · allow (session) · block (session, memory only) · copy / download clean · open files · wash an image · demo (fake data) · theme.
 Images: metadata stripped, OCR redaction (normal/inverted/sparse), draw extra black boxes, per-image approval before download, full resolution kept. Faces, handwriting and logos are NOT detected.
-If the engine "withholds" output as possibly still holding PII, copy/download are blocked.
+If the engine suspects a leftover, the output is still shown (redacted) with a FLAGGED warning and red outlines on likely culprits; only a real engine error blocks. `wash --strict` withholds everything instead.
 
 ## CLI
     some-command | python3 -I laundromat.py wash          # stdin -> stdout filter (exit 3 if withheld)

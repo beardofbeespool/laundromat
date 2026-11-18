@@ -2,7 +2,7 @@
 """laundromat: wash PII out of text, files and images. Fully local. No API, no keys, no network calls.
 
     laundromat serve [--host H] [--port P]     web UI (default 127.0.0.1:8765)
-    some-command | laundromat wash             stdin -> stdout filter
+    some-command | laundromat wash [--strict]  stdin -> stdout filter (exit 3 withheld, 4 = flagged: redacted but review it)
     laundromat wash FILE... [-r] [-o DIR]      writes NAME.clean.EXT next to (or into DIR); never in place
     laundromat blacklist add-stdin|add|check|remove|count   shared hashed blacklist (replaces pii-blacklist)
     laundromat check                           self-test the engine, OCR and canary
@@ -151,6 +151,7 @@ def out_path(src, outdir, kind):
 
 
 def cmd_wash(a):
+    core.STRICT = bool(a.strict)
     core.self_test()
     if not a.paths:  # stdin -> stdout filter; prints nothing raw on failure
         raw = sys.stdin.buffer.read().decode("utf-8", "replace")
@@ -160,6 +161,9 @@ def cmd_wash(a):
         if info.get("withheld"):
             print("laundromat: output withheld (%s)" % info.get("why"), file=sys.stderr)
             return 3
+        if info.get("flagged"):
+            print("laundromat: WARNING output may still contain PII (%s); review it" % info.get("why"), file=sys.stderr)
+            return 4
         return 0
     files = []
     for p in a.paths:
@@ -183,6 +187,9 @@ def cmd_wash(a):
                 print("WITHHELD %s (%s)" % (f, info.get("why")), file=sys.stderr)
                 rc = 3
                 continue
+            if info.get("flagged"):
+                print("FLAGGED  %s (%s): review before use" % (f, info.get("why")), file=sys.stderr)
+                rc = rc or 4
             dest = out_path(f, a.output, kind)
             if os.path.exists(dest) and not a.force:
                 print("EXISTS   %s (use --force)" % dest, file=sys.stderr)
@@ -233,6 +240,7 @@ def main(argv):
     w.add_argument("-r", "--recursive", action="store_true")
     w.add_argument("-o", "--output")
     w.add_argument("--force", action="store_true")
+    w.add_argument("--strict", action="store_true", help="withhold ALL output if anything may remain (used by tools/wash)")
     b = sub.add_parser("blacklist", help="manage the shared hashed blacklist (replaces pii-blacklist)")
     b.add_argument("action", choices=["add-stdin", "add", "check", "remove", "count"])
     b.add_argument("terms", nargs="*")

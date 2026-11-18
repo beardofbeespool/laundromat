@@ -137,6 +137,25 @@ _line_w = 1460
 (ok if core._changed_word_runs([{"text": "a"}, {"text": "b"}], "<WITHHELD>") == [[0, 1]] else bad)("withheld line falls back to boxing the whole line")
 (ok if core._changed_word_runs([{"text": "x"}, {"text": "(1.2.3.4):"}, {"text": "y"}], "x (<IPV4>): y") == [[1]] else bad)("token diff isolates the changed word")
 
+# strict vs best effort: a suspected leftover withholds everything in strict mode, but is shown with a warning otherwise
+_orig_resid = core.engine.residual_findings
+core.engine.residual_findings = lambda text, terms=None: ["email"]
+try:
+    s_out, s_info = core.sanitize_info("server 192.168.77.5 up", strict=True)
+    b_out, b_info = core.sanitize_info("server 192.168.77.5 up", strict=False)
+    (ok if s_info["withheld"] and s_out.startswith("[output withheld") and "192" not in s_out else bad)("strict mode: suspected leftover -> withheld marker only (my own filter relies on this)")
+    (ok if b_info["flagged"] and not b_info["withheld"] and "<IPV4>" in b_out and "192.168" not in b_out and "email" in b_info["why"] else bad)("best effort: redacted text is returned with a FLAGGED warning (%s)" % b_info["why"])
+    import api as _api4
+    pv = _api4.handle("/api/preview", {"text": "server 192.168.77.5 up"})
+    (ok if pv["flagged"] and not pv["withheld"] and "<IPV4>" in pv["text"] else bad)("preview API reports flagged and still returns the redacted text")
+    try: core.wash_text("x 192.168.77.5"); bad("wash_text (strict) accepted a flagged result")
+    except core.UserError: ok("wash_text stays strict (self-test uses it)")
+finally:
+    core.engine.residual_findings = _orig_resid
+import subprocess as _sp
+r_ = _sp.run([sys.executable, "-I", os.path.join(HERE, "laundromat.py"), "wash", "--strict"], input="mail jane.doe@example.com", capture_output=True, text=True)
+(ok if r_.returncode == 0 and "jane.doe" not in r_.stdout else bad)("tools/wash path (--strict) still filters stdin")
+
 # startup: warm-up runs in the background; status never blocks while checking; washing waits for the self-test and fails closed
 import time as _t
 import api as _api3

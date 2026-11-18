@@ -9,7 +9,7 @@ import threading
 
 import core
 
-VERSION = "0.2.5"
+VERSION = "0.2.6"
 IMG = {}
 IMG_LOCK = threading.Lock()
 
@@ -42,7 +42,7 @@ def handle(route, p):
         if len(raw) > core.MAX_TEXT_BYTES:
             raise core.UserError("Too large for the live view; use `laundromat wash FILE`.")
         out, info = core.sanitize_info(raw)
-        return {"text": out, "withheld": bool(info.get("withheld")), "why": info.get("why", ""),
+        return {"text": out, "withheld": bool(info.get("withheld")), "flagged": bool(info.get("flagged")), "why": info.get("why", ""),
                 "redactions": core.redactions(raw, out), "secret_hits": info.get("secret_hits", 0),
                 "blacklist_hits": info.get("blacklist_hits", 0)}
     if route == "/api/blacklist/add":

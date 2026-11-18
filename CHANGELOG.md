@@ -2,6 +2,17 @@
 
 Versioning: semver. Every release = a commit, an annotated `vX.Y.Z` tag, and an AppImage (+ sha256) attached to the Gitea release.
 
+## 0.2.6
+- Change: when the engine suspects something remained ("possible PII remained (email)") the app no longer replaces the whole output with a
+  "withheld" marker. It shows the REDACTED text with a warning (FLAGGED in the header, stats and console), outlines likely leftovers in red
+  in the clean pane, and copy/download work (with a warning logged). New engine option `cleanse_text(text, best_effort=True)`: the default is
+  unchanged, so the Claude Code hooks still get the withheld marker. A true "withheld" (engine error) still blocks, since there is no text.
+- Strict mode kept where it protects someone else: `laundromat wash --strict` (what tools/wash uses) still withholds everything on any
+  suspected leftover. CLI exit codes: 3 withheld, 4 flagged (redacted, review it). Files are written with a FLAGGED warning.
+- Fix: the AppImage build deleted QtWebEngine's `en-US.pak`, so Chromium printed pages of locale warnings; it is kept now (build fails if
+  missing) and QTWEBENGINE_LOCALES_PATH is set explicitly.
+- Diagnostics: more startup trace points. Finding: the 4-5 s first launch is cold-start cost (squashfs + Chromium first run); later launches are instant.
+
 ## 0.2.5
 - Perf: faster, whiter-flash-free startup. The window is shown first (dark background from the first frame) and the self-test, OCR canary
   and face model run in the background. OpenCV and numpy are imported on first use, not at startup. Status never blocks: the `ocr` and

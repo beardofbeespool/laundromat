@@ -43,7 +43,12 @@ cp "$P/laundromat.svg" "$A/laundromat.svg"; ln -sf laundromat.svg "$A/.DirIcon"
 echo "== prune"
 find "$A/usr/python" -name __pycache__ -type d -prune -exec rm -rf {} + 2>/dev/null || true
 find "$A/usr/python/lib" -type d \( -name test -o -name tests -o -name idlelib -o -name turtledemo \) -prune -exec rm -rf {} + 2>/dev/null || true
-rm -rf "$A/usr/python/lib/python3.13/site-packages/PyQt6/Qt6/translations" 2>/dev/null || true
+TR="$A/usr/python/lib/python3.13/site-packages/PyQt6/Qt6/translations"
+if [ -d "$TR" ]; then   # drop Qt's UI translations but KEEP QtWebEngine's locale data (Chromium needs en-US.pak)
+  find "$TR" -mindepth 1 -maxdepth 1 ! -name qtwebengine_locales -exec rm -rf {} +
+  find "$TR/qtwebengine_locales" -type f ! -name 'en-US.pak' -delete 2>/dev/null || true
+fi
+[ -f "$TR/qtwebengine_locales/en-US.pak" ] || { echo "FATAL: QtWebEngine locale en-US.pak missing from the AppDir" >&2; exit 1; }
 
 echo "== appimagetool"
 TOOL="$(python3 -I "$P/fetch.py" appimagetool | tail -1)"
