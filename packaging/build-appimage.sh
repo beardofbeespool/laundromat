@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Build Laundromat-x86_64.AppImage (native window, no server).
 # Normally run INSIDE the Docker builder via docker/build.sh (needs tesseract + tessdata-eng + network at build time only).
-# Output: ../dist/Laundromat-x86_64.AppImage        Re-run any time; ./cache is reused.
+# Output: ../dist/Laundromat-<version>-x86_64.AppImage (+ .sha256); version comes from api.py        Re-run any time; ./cache is reused.
 #
 # What it downloads (nothing is downloaded when you RUN the app):
 #   - CPython 3.13 standalone build from github.com/astral-sh/python-build-standalone (sha256 verified against the release's SHA256SUMS)
@@ -9,6 +9,8 @@
 #   - appimagetool from github.com/AppImage/appimagetool (no upstream checksum; fetch.py prints its sha256)
 set -euo pipefail
 P="$(dirname "$(readlink -f "$0")")"; R="$(dirname "$P")"; B="$P/build"; A="$B/AppDir"
+VER="$(python3 -I -c "import re;print(re.search(r'VERSION = \"([^\"]+)\"', open('$R/api.py').read()).group(1))")"
+OUT="$R/dist/Laundromat-$VER-x86_64.AppImage"
 rm -rf "$A"; mkdir -p "$A/usr/bin" "$A/usr/lib" "$A/usr/share/laundromat" "$A/usr/share/tessdata" "$R/dist"
 
 echo "== python (checksum-verified standalone build)"
@@ -44,6 +46,8 @@ rm -rf "$A/usr/python/lib/python3.13/site-packages/PyQt6/Qt6/translations" 2>/de
 
 echo "== appimagetool"
 TOOL="$(python3 -I "$P/fetch.py" appimagetool | tail -1)"
-ARCH=x86_64 "$TOOL" --appimage-extract-and-run "$A" "$R/dist/Laundromat-x86_64.AppImage"
-ls -lh "$R/dist/Laundromat-x86_64.AppImage"
+rm -f "$R"/dist/Laundromat-*-x86_64.AppImage "$R"/dist/*.sha256
+ARCH=x86_64 "$TOOL" --appimage-extract-and-run "$A" "$OUT"
+(cd "$R/dist" && sha256sum "$(basename "$OUT")" > "$(basename "$OUT").sha256")
+ls -lh "$OUT"
 echo "BUILD OK"

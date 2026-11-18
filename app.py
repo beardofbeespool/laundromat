@@ -181,6 +181,15 @@ def main():
                 good = washed and d["native"] and d["eng"] and d["ocr"]
                 if shot:
                     print("screenshot:", "saved" if view.grab().save(shot) else "FAILED")
+                if "--image" in sys.argv:  # real screenshot through the bundled tesseract (regression: configs/ once missing)
+                    try:
+                        res = core.wash_image(open(sys.argv[sys.argv.index("--image") + 1], "rb").read())
+                        img_ok = bool(res and res["auto_boxes"] > 0 and not any("No text detected" in w for w in res["warn"]))
+                        print("image fixture washed by bundled OCR:", "yes (%d boxes)" % res["auto_boxes"] if img_ok else "NO")
+                    except Exception as e:
+                        img_ok = False
+                        print("image fixture washed by bundled OCR: NO (%s)" % type(e).__name__)
+                    good = good and img_ok
                 print("SELFTEST", "PASS" if good else "FAIL")
                 app.exit(0 if good else 1)
             page.runJavaScript(js, cb)

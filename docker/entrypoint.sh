@@ -9,7 +9,9 @@ case "${1:-build}" in
   build) packaging/build-appimage.sh ;;
   test)
     echo "== self-test of the built AppImage (headless offscreen, native bridge, no network)"
+    APPIMG="$(ls -t dist/Laundromat-*-x86_64.AppImage | head -1)"
     QT_QPA_PLATFORM=offscreen LAUNDROMAT_ENGINE_DIR=/engine \
-      dist/Laundromat-x86_64.AppImage --appimage-extract-and-run --selftest --shot /src/dist/selftest.png ;;
+      "$APPIMG" --appimage-extract-and-run --selftest --shot /src/dist/selftest.png \
+      --image /src/tests/fixtures/demo_screenshot.png ;;
   *) echo "unknown mode" >&2; exit 2 ;;
 esac
