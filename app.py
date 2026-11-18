@@ -265,7 +265,7 @@ def main():
             import base64
             b64 = base64.b64encode(open(editor_img, "rb").read()).decode()
             page.runJavaScript("(function(){var b=atob('%s'),u=new Uint8Array(b.length);for(var i=0;i<b.length;i++)u[i]=b.charCodeAt(i);"
-                               "handleFiles([new File([u],'fixture.png',{type:'image/png'})])})()" % b64)
+                               "handleFiles([new File([u],'fixture.png',{type:'image/png'})],'edit')})()" % b64)
 
             def check_editor():
                 js = ("JSON.stringify({open:document.getElementById('imgdlg').open,kinds:shapes.map(function(s){return s.kind}),"
