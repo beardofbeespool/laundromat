@@ -1,4 +1,4 @@
-"""Transport-neutral Laundromat API, shared by the web server (laundromat.py) and the native window (app.py).
+"""Transport-neutral Laundromat API, used by the native window (app.py) over its QWebChannel bridge (there is no web server).
 
 handle(route, payload) -> dict, raising core.UserError for safe-to-show errors. No HTTP in here.
 """
@@ -10,7 +10,7 @@ import threading
 import core
 import strip
 
-VERSION = "0.4.2"
+VERSION = "0.4.3"
 IMG = {}
 IMG_LOCK = threading.Lock()
 

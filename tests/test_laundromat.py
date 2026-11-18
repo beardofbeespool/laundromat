@@ -248,30 +248,8 @@ mb = core._merge_boxes([(0, 0, 10, 10), (2, 2, 12, 12), (100, 100, 110, 110)])
 (ok if len(mb) == 2 else bad)("overlapping OCR boxes merge (%d)" % len(mb))
 print("info faces available on this host:", core.faces_available())
 
-# server + self-hosting rules
-def srv(host, port, env=None):
-    e = dict(os.environ, **(env or {}))
-    return subprocess.Popen(PY + ["serve", "--host", host, "--port", str(port)], env=e, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
-p = srv("0.0.0.0", 8791); p.wait(timeout=20)
-(ok if p.returncode != 0 and "LAUNDROMAT_PASSWORD" in p.stderr.read() else bad)("refuses LAN bind without a password")
-p = srv("127.0.0.2", 8792, {"LAUNDROMAT_PASSWORD": "testpw"}); time.sleep(4)
-def get(url, auth=None, data=None, headers=None):
-    req = urllib.request.Request(url, data=data, headers=headers or {})
-    if auth: req.add_header("Authorization", "Basic " + base64.b64encode(("u:" + auth).encode()).decode())
-    try: return urllib.request.urlopen(req, timeout=10).status
-    except urllib.error.HTTPError as e: return e.code
-try:
-    (ok if get("http://127.0.0.2:8792/") == 401 else bad)("LAN mode: 401 without password")
-    (ok if get("http://127.0.0.2:8792/", "wrong") == 401 else bad)("LAN mode: 401 with wrong password")
-    (ok if get("http://127.0.0.2:8792/", "testpw") == 200 else bad)("LAN mode: 200 with password")
-    (ok if get("http://127.0.0.2:8792/api/preview", "testpw", b"{}") == 403 else bad)("POST without token rejected")
-finally:
-    p.terminate()
-p = srv("127.0.0.1", 8793); time.sleep(4)
-try:
-    (ok if get("http://127.0.0.1:8793/") == 200 else bad)("loopback: page served")
-    (ok if get("http://127.0.0.1:8793/", headers={"Host": "evil.com"}) == 403 else bad)("loopback: bad Host header rejected")
-finally:
-    p.terminate()
+# there is no web server any more (removed in 0.4.3): the CLI must not offer one
+_sv = subprocess.run(PY + ["serve"], capture_output=True, text=True)
+(ok if _sv.returncode != 0 else bad)("no `serve` command (no web server, no port)")
 print("\nRESULT:", "FAILURES" if FAILED else "all passed")
 sys.exit(1 if FAILED else 0)

@@ -474,7 +474,7 @@ input[type=color]{width:46px;height:26px;padding:0;border:1px solid var(--acc);b
 
 <script>
 window.addEventListener("error",e=>{try{log("UI error: "+e.message,"e")}catch(_){}});
-const TOKEN="__TOKEN__", $=id=>document.getElementById(id);
+const $=id=>document.getElementById(id);
 const THEMES=["kvm","navy","phosphor","amber"];
 function lsGet(k,d){try{const v=localStorage.getItem(k);return v===null?d:v}catch(e){return d}}
 function lsSet(k,v){try{localStorage.setItem(k,v)}catch(e){}}
@@ -484,7 +484,7 @@ function ph(html){
   html=html.replace(/\[output withheld:[^\]]*\]/g,m=>'<span class="held">'+m+'</span>');
   return html.replace(/&lt;([A-Z][A-Z0-9_]*)&gt;/g,(m,n)=>'<span class="'+(n===BLOCKED?"blk":"ph")+'">'+m+'</span>');
 }
-/* Transport: native window (QWebChannel bridge, no HTTP, no port) or browser (fetch to the local server). */
+/* Transport: the native window's QWebChannel bridge only (no HTTP, no port, no web server). */
 const pending={};
 window.__onResult=(id,json)=>{const p=pending[id];if(!p)return;delete pending[id];let j;
   try{j=JSON.parse(json)}catch(e){p[1](new Error("bad response"));return}
@@ -495,10 +495,7 @@ async function api(path,body){
     return new Promise((res,rej)=>{const id=Math.random().toString(36).slice(2);pending[id]=[res,rej];
       b.call(id,path,JSON.stringify(body===undefined?{}:body))});
   }
-  const r=await fetch(path,{method:body===undefined?"GET":"POST",headers:{"X-Laundromat-Token":TOKEN,"Content-Type":"application/json"},body:body===undefined?undefined:JSON.stringify(body)});
-  const j=await r.json().catch(()=>({error:"bad response"}));
-  if(!r.ok||j.error)throw new Error(j.error||("HTTP "+r.status));
-  return j;
+  throw new Error("no native bridge: open the Laundromat AppImage (there is no web server)")
 }
 
 /* ---------- console ---------- */

@@ -19,10 +19,6 @@ If the engine suspects a leftover, the output is still shown (redacted) with a F
     python3 -I laundromat.py check                        # engine / canary / OCR self-test
 Image output from the CLI is auto-redaction only: review it.
 
-## Self-hosting on a LAN
-    LAUNDROMAT_PASSWORD='...' python3 -I laundromat.py serve --host 0.0.0.0
-Refuses to bind a non-loopback address without a password (HTTP basic auth, any username). Raw text crosses the network, so keep it LAN/VPN-only and put TLS in front if the network isn't trusted. Session allow/block lists are global to the server process (single-user assumption). Docker is a later step.
-
 ## Image editor and faces
 Images open in a shape editor: text found by OCR and faces found by an offline model (OpenCV YuNet, `models/`, pinned by SHA-256) become
 editable shapes. Tools: select/move/pull corners (double-click an edge to add a corner, a corner to remove it), rectangle, ellipse,
@@ -37,10 +33,10 @@ JPEG/PNG pixels are copied untouched; orientation and color profile are kept unl
 
 ## AppImage (native window, no server)
 The app's own save/folder/pick dialogs are built from the page's design pieces (titled colored panels, red hotkeys, Alt+letter actions, drawn icons) and follow the theme you pick. `LAUNDROMAT_SYSTEM_PICKER=1` switches the pickers back to your system dialogs.
-`app.py` is the same UI in a native PyQt6 WebEngine window: no HTTP server, no open port, all network requests blocked, work done in-process over a QWebChannel bridge (`api.py` is shared with the web server). The engine is loaded from `~/.claude/pii-guard` (not bundled), so it stays in sync with the hooks.
+`app.py` is the same UI in a native PyQt6 WebEngine window: no HTTP server, no open port, all network requests blocked, work done in-process over a QWebChannel bridge . The engine is loaded from `~/.claude/pii-guard` (not bundled), so it stays in sync with the hooks.
 Build (inside Docker; nothing is downloaded or executed on the host): `docker/build.sh [--rebuild-image] [--no-test]` -> `dist/Laundromat-x86_64.AppImage` (+ `dist/selftest.png`). Debian bookworm builder image `laundromat-builder`; the engine CODE is mounted read-only for the headless self-test, your hashed blacklist is not mounted. Bundles CPython 3.13, PyQt6 + WebEngine, Pillow, tesseract 5 and English data. Run the AppImage with `--appimage-extract-and-run` if FUSE isn't installed.
 Startup timing: `LAUNDROMAT_TRACE=1 ./Laundromat-*.AppImage` prints a timeline (timings only). Headless check of the native window: `QT_QPA_PLATFORM=offscreen python3 app.py --selftest --shot out.png`.
-The browser dev mode (`run.sh`, dev URL hashes) was retired in 0.4.1: test with the AppImage. The web server (`laundromat.py serve`) remains only for LAN self-hosting / a later Docker image, with a password.
+The browser dev mode (`run.sh`, dev URL hashes) was retired in 0.4.1 and the web server (`laundromat.py serve`) in 0.4.3: the AppImage is the only window, and nothing listens on a port.
 
 ## Replaces pii-cleanse
 `laundromat blacklist add-stdin|add|check|remove|count` replaces `pii-blacklist`; the GUI replaces `pii-cleanse`. The pii-guard ENGINE and the Claude Code hooks stay: Laundromat depends on them.

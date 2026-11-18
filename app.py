@@ -373,7 +373,7 @@ def main():
     profile.downloadRequested.connect(on_download)
 
     with open(os.path.join(HERE, "laundromat.html"), "rb") as fh:
-        html = fh.read().decode("utf-8").replace("__TOKEN__", "native").replace("__VERSION__", api.VERSION)
+        html = fh.read().decode("utf-8").replace("__VERSION__", api.VERSION)
     view.setWindowTitle("Laundromat")
     view.resize(1500, 920)
     page.setBackgroundColor(QColor("#000000"))   # dark from the first frame, never a white flash

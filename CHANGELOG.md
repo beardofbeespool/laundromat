@@ -2,6 +2,11 @@
 
 Versioning: semver. Every release = a commit, an annotated `vX.Y.Z` tag, and an AppImage (+ sha256) attached to the Gitea release.
 
+## 0.4.3
+- **Removed the web server** (`laundromat.py serve`, its HTTP handler, password/token/Host checks, and the page's HTTP fallback). Laundromat now never listens on a port:
+  the AppImage window (QWebChannel bridge) is the only UI, and the CLI (`wash`, `strip`, `blacklist`, `check`) stays.
+- Tests: the server tests are replaced by a check that no `serve` command exists.
+
 ## 0.4.2
 - **Word wrap**: `[ ] wrap` in the dirty pane's title (alt+w, remembered). Both panes wrap; every clean line still starts level with its dirty line (the clean pane pads each
   line to the height its dirty line wraps to) and sync scroll follows by line. Works with sync scroll on or off; the divider and window resizes re-measure.
