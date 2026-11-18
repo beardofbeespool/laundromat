@@ -2,6 +2,15 @@
 
 Versioning: semver. Every release = a commit, an annotated `vX.Y.Z` tag, and an AppImage (+ sha256) attached to the Gitea release.
 
+## 0.2.2
+- Change: OCR redacts only what needs redacting. It used to box a whole text line whenever anything on it changed; it now aligns the
+  original words against the washed text and boxes only the changed words (the IP, not "64 bytes from ... icmp_seq ... time="). Boxes are
+  also padded more tightly so they don't bleed into neighbouring lines. Fail-safe: a withheld/dropped line, or a change that can't be
+  attributed to words, still boxes the whole line.
+- New: color row is clearer (bordered picker with a hint), 7 swatches (black, white, gray, red, yellow, blue, green), and a "recent"
+  row remembers colors you picked or sampled with the pipette.
+- New: "delete all (N)" in the shapes panel (undo restores them).
+
 ## 0.2.1
 - Fix: ellipses are now true ellipses (8 resize handles; corners scale evenly, edges stretch one side, Shift on a corner stretches freely)
   instead of a 28-point polygon whose single corners could be pulled into spikes. Polygons and rectangles keep corner pulling.

@@ -6,6 +6,7 @@
 * extra_rules.py is a thin supplement for gaps the engine misses (see that file).
 * Fails closed: any engine/OCR error raises; nothing is returned half-washed.
 """
+import difflib
 import hashlib
 import io
 import math
@@ -268,6 +269,30 @@ def _parse_tsv(tsv, scale):
     return words
 
 
+def _changed_word_runs(ws, san):
+    """Which OCR words of a line did the washer change? -> list of runs (lists of word indexes). Aligns the original words against
+    the washed text word by word. Fail-safe: a withheld/dropped line, or a change we cannot attribute to words, boxes the whole line."""
+    whole = [list(range(len(ws)))]
+    if san.strip() == "<WITHHELD>":
+        return whole
+    orig, new = [w["text"] for w in ws], san.split()
+    idx = []
+    for tag, i1, i2, _j1, _j2 in difflib.SequenceMatcher(None, orig, new, autojunk=False).get_opcodes():
+        if tag in ("replace", "delete"):
+            idx += list(range(i1, i2))
+    if not idx:
+        return whole
+    runs, cur = [], [idx[0]]
+    for i in idx[1:]:
+        if i == cur[-1] + 1:
+            cur.append(i)
+        else:
+            runs.append(cur)
+            cur = [i]
+    runs.append(cur)
+    return runs
+
+
 def ocr_boxes(img):
     """-> (boxes, stats). Three OCR passes: normal, inverted (dark mode), sparse."""
     scale = 2 if max(img.size) < 1600 else 1
@@ -284,8 +309,9 @@ def ocr_boxes(img):
         lt = [" ".join(w["text"] for w in ws) for ws in ll]
         for ws, orig, san in zip(ll, lt, batch_wash(lt)):
             if san.strip() != orig.strip():
-                boxes.append((min(w["box"][0] for w in ws), min(w["box"][1] for w in ws),
-                              max(w["box"][2] for w in ws), max(w["box"][3] for w in ws)))
+                for run in _changed_word_runs(ws, san):  # box only the words that changed, not the whole line
+                    boxes.append((min(ws[i]["box"][0] for i in run), min(ws[i]["box"][1] for i in run),
+                                  max(ws[i]["box"][2] for i in run), max(ws[i]["box"][3] for i in run)))
         for w, san in zip(words, batch_wash([w["text"] for w in words])):
             if san.strip() != w["text"].strip():
                 boxes.append(w["box"])
@@ -500,8 +526,9 @@ def wash_image(data):
     boxes, st = ocr_boxes(img)
     padded = []
     for x0, y0, x1, y1 in boxes:
-        pad = max(3, (y1 - y0) * 0.25)
-        padded.append((max(0, x0 - pad), max(0, y0 - pad), min(img.width, x1 + pad), min(img.height, y1 + pad)))
+        hh = y1 - y0
+        px, py = max(2, hh * 0.18), max(2, hh * 0.10)   # tight, so a box does not cover the neighbouring line
+        padded.append((max(0, x0 - px), max(0, y0 - py), min(img.width, x1 + px), min(img.height, y1 + py)))
     shapes = [{"kind": "text", "pts": _rect_pts(*b), "mode": "fill", "color": "#000000", "strength": 20}
               for b in _merge_boxes(padded)]
     warn, info = [], []

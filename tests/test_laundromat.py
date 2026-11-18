@@ -113,6 +113,21 @@ if core.faces_available():
     f = core.detect_faces(core.load_clean_image(shot))
     (ok if all(type(v) is float for t_ in f for v in t_) else bad)("detect_faces returns plain floats")
 
+# OCR boxes only the words that need redacting (not whole lines)
+from PIL import ImageFont as _F, ImageDraw as _D
+_fnt = _F.load_default(size=30)
+_lines = ["64 bytes from host-a1.example.net (192.168.77.5): icmp_seq=1 ttl=120 time=8.72 ms", "all good here nothing to hide on this line"]
+_im = _I.new("RGB", (1500, 140), "white"); _d = _D.Draw(_im)
+for _i, _l in enumerate(_lines): _d.text((20, 15 + _i * 55), _l, fill="black", font=_fnt)
+_bx, _st = core.ocr_boxes(_im)
+_ip_boxes = [b for b in _bx if b[1] < 60]            # boxes on the first line
+_widest = max((b[2] - b[0] for b in _ip_boxes), default=0)
+_line_w = 1460
+(ok if _ip_boxes and _widest < 0.55 * _line_w else bad)("OCR boxes the IP/host words only, not the whole line (widest box %d of ~%d px)" % (_widest, _line_w))
+(ok if not [b for b in _bx if b[1] > 60] else bad)("a line with nothing to hide gets no box")
+(ok if core._changed_word_runs([{"text": "a"}, {"text": "b"}], "<WITHHELD>") == [[0, 1]] else bad)("withheld line falls back to boxing the whole line")
+(ok if core._changed_word_runs([{"text": "x"}, {"text": "(1.2.3.4):"}, {"text": "y"}], "x (<IPV4>): y") == [[1]] else bad)("token diff isolates the changed word")
+
 # regression: the "Name:" rule must stay on its own line (it once swallowed words from the next line)
 nm = core.wash_text("Name: Jordan Rivera\nthe next line stays intact\nDr Smith\nand this too")
 (ok if "the next line stays intact" in nm and "and this too" in nm and "Jordan" not in nm and "Smith" not in nm else bad)("name rule redacts the name but not following lines")

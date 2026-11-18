@@ -106,12 +106,13 @@ dialog textarea{width:min(80vw,520px);height:220px;background:transparent;color:
 .tool,.sw{background:none;border:1px solid var(--b0);color:var(--fg);font:inherit;padding:2px 9px;border-radius:5px;cursor:pointer}
 .tool.on{background:var(--sel-bg);color:var(--sel-fg);border-color:var(--sel-bg)}
 .tool:hover:not(.on){border-color:var(--acc)}
-.sw{width:22px;height:22px;padding:0}
+.sw{width:22px;height:22px;padding:0;border:1px solid var(--b0);border-radius:4px;cursor:pointer}
+.sw:hover{outline:2px solid var(--acc)}
 #shlist{max-height:150px;overflow:auto;margin-bottom:6px}
 .row2{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
 .fld{display:flex;align-items:center;gap:8px;margin:3px 0}
 input[type=range]{accent-color:var(--acc);flex:1}
-input[type=color]{width:34px;height:24px;padding:0;border:1px solid var(--b0);background:none;border-radius:4px}
+input[type=color]{width:52px;height:30px;padding:0;border:1px solid var(--acc);background:none;border-radius:4px;cursor:pointer}
 .note{color:var(--dim);font-size:12px}
 .drow{display:flex;gap:10px;align-items:center;margin-top:10px;flex-wrap:wrap}
 </style>
@@ -215,9 +216,12 @@ input[type=color]{width:34px;height:24px;padding:0;border:1px solid var(--b0);ba
         </div>
       </div>
       <div class="grp"><div class="gt">fill <span class="note">(selected shape, or default for new ones)</span></div>
-        <div class="fld"><label><input type="radio" name="mode" value="fill" checked> solid</label>
-          <input type="color" id="shcolor" value="#000000">
-          <button class="sw" data-c="#000000" style="background:#000" title="black"></button><button class="sw" data-c="#ffffff" style="background:#fff" title="white"></button><button class="sw" data-c="#808080" style="background:#808080" title="gray"></button></div>
+        <div class="fld"><label><input type="radio" name="mode" value="fill" checked> solid</label></div>
+        <div class="fld"><span class="note">color</span><input type="color" id="shcolor" value="#000000" title="click to choose ANY color"><span class="note">click the box for any color</span></div>
+        <div class="fld" id="swatches">
+          <button class="sw" data-c="#000000" style="background:#000000" title="black"></button><button class="sw" data-c="#ffffff" style="background:#ffffff" title="white"></button><button class="sw" data-c="#808080" style="background:#808080" title="gray"></button><button class="sw" data-c="#e11d2e" style="background:#e11d2e" title="red"></button><button class="sw" data-c="#ffd400" style="background:#ffd400" title="yellow"></button><button class="sw" data-c="#1e63ff" style="background:#1e63ff" title="blue"></button><button class="sw" data-c="#1fb36b" style="background:#1fb36b" title="green"></button>
+        </div>
+        <div class="fld"><span class="note">recent</span><span id="recent" class="row2"></span><span class="note" id="norecent">(colors you pick or sample appear here)</span></div>
         <div class="fld"><label><input type="radio" name="mode" value="blur"> blur</label></div>
         <div class="fld"><label><input type="radio" name="mode" value="pixelate"> pixelate</label></div>
         <div class="fld">strength <input type="range" id="shstr" min="1" max="120" value="20"><span id="shstrv">20</span></div>
@@ -226,7 +230,7 @@ input[type=color]{width:34px;height:24px;padding:0;border:1px solid var(--b0);ba
       </div>
       <div class="grp"><div class="gt">shapes <span id="shcount" class="note"></span></div>
         <div id="shlist"></div>
-        <div class="row2"><button class="btn" id="shdel">delete</button><button class="btn" id="shundo">undo</button><button class="btn" id="shredo">redo</button></div>
+        <div class="row2"><button class="btn" id="shdel">delete</button><button class="btn" id="shdelall" title="remove every shape (undo brings them back)">delete all</button><button class="btn" id="shundo">undo</button><button class="btn" id="shredo">redo</button></div>
       </div>
       <div class="grp"><div class="gt">view</div>
         <div class="row2"><button class="btn" id="zfit">fit</button><button class="btn" id="z100">100%</button><button class="btn" id="checkfinal">check final output</button></div>
@@ -494,7 +498,7 @@ function setTool(t){tool=t;polyPts=null;drawing=null;hover=null;document.querySe
 document.querySelectorAll(".tool").forEach(b=>b.onclick=()=>setTool(b.dataset.tool));
 
 function renderList(){
-  const l=$("shlist");l.innerHTML="";$("shcount").textContent="("+shapes.length+")";
+  const l=$("shlist");l.innerHTML="";$("shcount").textContent="("+shapes.length+")";$("shdelall").textContent="delete all"+(shapes.length?" ("+shapes.length+")":"");
   shapes.forEach((s,i)=>{const d=document.createElement("div");d.className="item"+(i===sel?" sel":"");d.innerHTML="<span>"+(i+1)+": "+esc(s.kind||"manual")+" · "+s.mode+"</span>";d.onclick=()=>{sel=i;syncControls();renderList();drawEd()};l.appendChild(d)});
 }
 function curMode(){return document.querySelector('input[name=mode]:checked').value}
@@ -505,9 +509,15 @@ function syncControls(){
 function editSel(fn){if(sel<0||!shapes[sel]){syncControls();return}snap();fn(shapes[sel]);markDirty();renderList();drawEd()}
 document.querySelectorAll("input[name=mode]").forEach(r=>r.onchange=()=>{$("shstr").disabled=curMode()==="fill";editSel(s=>{s.mode=curMode()})});
 $("shcolor").oninput=()=>{document.querySelector('input[name=mode][value=fill]').checked=true;$("shstr").disabled=true;editSel(s=>{s.mode="fill";s.color=$("shcolor").value})};
-document.querySelectorAll(".sw").forEach(b=>b.onclick=()=>{$("shcolor").value=b.dataset.c;$("shcolor").oninput()});
+document.querySelectorAll("#swatches .sw").forEach(b=>b.onclick=()=>{$("shcolor").value=b.dataset.c;$("shcolor").oninput()});
+let recent=[];try{recent=JSON.parse(lsGet("recentColors","[]"))||[]}catch(e){recent=[]}
+function renderRecent(){const r=$("recent");r.innerHTML="";$("norecent").style.display=recent.length?"none":"inline";
+  recent.forEach(c=>{const b=document.createElement("button");b.className="sw";b.style.background=c;b.title=c;b.onclick=()=>{$("shcolor").value=c;$("shcolor").oninput()};r.appendChild(b)})}
+function addRecent(c){c=String(c).toLowerCase();recent=[c].concat(recent.filter(x=>x!==c)).slice(0,6);lsSet("recentColors",JSON.stringify(recent));renderRecent()}
+$("shcolor").onchange=()=>addRecent($("shcolor").value);renderRecent();
 $("shstr").oninput=()=>{$("shstrv").textContent=$("shstr").value;editSel(s=>{s.strength=+$("shstr").value})};
 $("applyall").onclick=()=>{if(!shapes.length)return;snap();shapes.forEach(s=>{s.mode=curMode();s.color=$("shcolor").value;s.strength=+$("shstr").value});markDirty();renderList();drawEd()};
+$("shdelall").onclick=()=>{if(!shapes.length)return;snap();shapes=[];sel=-1;markDirty();renderList();drawEd()};
 $("shdel").onclick=delSel;function delSel(){if(sel<0)return;snap();shapes.splice(sel,1);sel=-1;markDirty();renderList();drawEd()}
 $("shundo").onclick=()=>{if(!undoS.length)return;redoS.push(JSON.stringify(shapes));shapes=JSON.parse(undoS.pop());sel=-1;markDirty();renderList();drawEd()};
 $("shredo").onclick=()=>{if(!redoS.length)return;undoS.push(JSON.stringify(shapes));shapes=JSON.parse(redoS.pop());sel=-1;markDirty();renderList();drawEd()};
@@ -520,7 +530,7 @@ function hitShape(p){for(let i=shapes.length-1;i>=0;i--)if(inPoly(p,shapes[i].pt
 (function(){const cv=$("cv");
   cv.onpointerdown=e=>{if(showFinal)return;e.preventDefault();cv.setPointerCapture(e.pointerId);const p=clampP(pt(e));
     if(tool==="pipette"){const t=document.createElement("canvas");t.width=t.height=1;const tc=t.getContext("2d");tc.drawImage(imgEl,Math.floor(p[0]),Math.floor(p[1]),1,1,0,0,1,1);const d=tc.getImageData(0,0,1,1).data;
-      $("shcolor").value="#"+[d[0],d[1],d[2]].map(v=>v.toString(16).padStart(2,"0")).join("");$("shcolor").oninput();setTool("select");return}
+      $("shcolor").value="#"+[d[0],d[1],d[2]].map(v=>v.toString(16).padStart(2,"0")).join("");$("shcolor").oninput();addRecent($("shcolor").value);setTool("select");return}
     if(tool==="select"){const hd=hitHandle(p);
       if(hd>=0){const s=shapes[sel];drag=s.e?{t:"e",h:hd,e0:Object.assign({},s.e),snapped:false}:{t:"v",i:hd,snapped:false}}
       else{const i=hitShape(p);if(i>=0){sel=i;drag={t:"m",last:p,snapped:false};syncControls();renderList()}else{sel=-1;renderList()}}}
