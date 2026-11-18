@@ -53,3 +53,22 @@ if (fail) process.exitCode = 1;
   ok3(ip.includes('<span class="sus">10.20.30.40</span>') && ip.includes("&lt;IPV4&gt;"), "an IP leftover is outlined, placeholders are left alone");
   if (f3) process.exitCode = 1;
 }
+
+// ---- ZIP writer (from the page): produce a zip with node, then let PYTHON's zipfile verify it
+{
+  const cp = require("child_process"), os = require("os"), fsx = require("fs"), pth = require("path");
+  const src4 = [grab(/const CRC_T=[^\n]*\n/), grab(/function crc32\([^\n]*\n/), grab(/function safeZipPath\([^\n]*\n/), grab(/function makeZip\([\s\S]*?\n  return new Blob[^\n]*\n/)].join("\n");
+  const { makeZip, safeZipPath } = new Function(src4 + "; return {makeZip, safeZipPath};")();
+  let f4 = 0; const ok4 = (c, m) => { console.log((c ? "ok   " : "FAIL ") + m); if (!c) f4 = 1; };
+  ok4(safeZipPath("../../etc/passwd") === "etc/passwd" && safeZipPath("/a/./b//c.jpg") === "a/b/c.jpg" && safeZipPath("..") === "file", "zip paths cannot escape the archive (../ and absolute paths removed)");
+  const big = new Uint8Array(300000); for (let i = 0; i < big.length; i++) big[i] = (i * 31 + (i >> 8)) & 255;
+  const blob = makeZip([{ name: "holiday/a.clean.jpg", bytes: big }, { name: "b.clean.png", bytes: new Uint8Array([1, 2, 3, 4, 5]) }, { name: "ünï/c.clean.jpg", bytes: new Uint8Array(0) }]);
+  blob.arrayBuffer().then(ab => {
+    const p = pth.join(os.tmpdir(), "lm_zip_test.zip"); fsx.writeFileSync(p, Buffer.from(ab));
+    const py = "import zipfile,sys;z=zipfile.ZipFile(sys.argv[1]);bad=z.testzip();n=z.namelist();d=z.read('holiday/a.clean.jpg');print('BAD' if bad else 'OK',len(n),len(d),z.read('b.clean.png').hex(),n[2])";
+    const r = cp.spawnSync("python3", ["-I", "-c", py, p], { encoding: "utf8" });
+    const out = (r.stdout || "").trim();
+    ok4(out.startsWith("OK 3 300000 0102030405 ünï/c.clean.jpg"), "python's zipfile opens the generated ZIP, CRCs pass, contents and UTF-8 names are exact (" + out + ")");
+    if (f4) process.exitCode = 1;
+  });
+}

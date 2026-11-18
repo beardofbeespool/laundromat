@@ -109,6 +109,11 @@ dialog textarea{width:min(80vw,520px);height:220px;background:transparent;color:
 .warn{color:var(--g4);margin:4px 0}
 #edwrap{display:grid;grid-template-columns:minmax(0,1fr) 280px;gap:14px}
 @media (max-width:900px){#edwrap{grid-template-columns:1fr}}
+#spbar{height:14px;border:1px solid var(--b0);border-radius:7px;overflow:hidden;margin:6px 0 10px}
+#spfill{height:100%;width:0;background:linear-gradient(90deg,var(--g1),var(--g3));transition:width .15s}
+#splist{max-height:300px;overflow:auto;min-width:min(78vw,820px);font-size:12.5px;line-height:1.5}
+#splist div{white-space:pre-wrap;word-break:break-word}
+.spok{color:var(--g1)}.spw{color:var(--g4)}.spe{color:var(--g5)}
 #imgwrap{height:min(62vh,740px);overflow:auto;border:1px solid var(--dim);border-radius:6px;display:block;background:repeating-conic-gradient(#161616 0 25%,#1d1d1d 0 50%) 0 0/16px 16px}
 #cv{display:block;touch-action:none}
 #banner{min-height:1.5em;color:var(--g1);margin-bottom:4px}
@@ -151,7 +156,7 @@ input[type=color]{width:52px;height:30px;padding:0;border:1px solid var(--acc);b
         <section class="panel p-dirty">
           <div class="t"><i>┤</i><sup>1</sup><span class="hk">d</span>irty <span style="color:var(--dim)">· stays in this browser</span><i>├</i></div>
           <div class="t r"><i>┤</i><label><input type="checkbox" id="sync" checked> sync scroll</label><i>├</i></div>
-          <textarea id="ta" spellcheck="false" wrap="off" placeholder="paste, type or drop files here..."></textarea>
+          <textarea id="ta" spellcheck="false" wrap="off" placeholder="paste, type or drop files here... drop PHOTOS or a whole FOLDER to strip their metadata in bulk"></textarea>
         </section>
         <div id="vsplit" title="drag to resize · double-click to reset"></div>
         <section class="panel p-clean">
@@ -187,7 +192,8 @@ input[type=color]{width:52px;height:30px;padding:0;border:1px solid var(--acc);b
           <button class="act" id="b-dl"><span class="hk">d</span>download clean</button>
           <button class="act" id="b-open"><span class="hk">o</span>open files…</button>
           <button class="act" id="b-img"><span class="hk">i</span>wash an image…</button>
-          <button class="act" id="b-strip"><span class="hk">s</span>strip metadata only…</button>
+          <button class="act" id="b-strip"><span class="hk">s</span>strip metadata (pick photos)…</button>
+          <button class="act" id="b-folder"><span class="hk">p</span>strip a whole folder of photos…</button>
           <button class="act" id="b-new"><span class="hk">n</span>new window</button>
           <button class="act" id="b-clear"><span class="hk">x</span>clear window</button>
           <hr>
@@ -205,6 +211,7 @@ input[type=color]{width:52px;height:30px;padding:0;border:1px solid var(--acc);b
 <input type="file" id="fi" multiple hidden>
 <input type="file" id="fimg" accept="image/*" multiple hidden>
 <input type="file" id="fstrip" accept="image/*" multiple hidden>
+<input type="file" id="ffolder" webkitdirectory multiple hidden>
 
 <dialog id="termdlg"><form method="dialog">
   <h3>add terms to the blacklist</h3>
@@ -225,21 +232,34 @@ input[type=color]{width:52px;height:30px;padding:0;border:1px solid var(--acc);b
 </dialog>
 
 <dialog id="stripdlg">
-  <h3>strip metadata <span id="stripcount" class="note"></span></h3>
-  <div id="stripfiles" class="note" style="max-height:130px;overflow:auto;margin-bottom:8px"></div>
-  <div class="grp"><div class="gt">how much to remove</div>
-    <label style="display:block"><input type="radio" name="slevel" value="everything" checked> <b>everything</b> <span class="note">(default) GPS, dates, camera, serial numbers, owner, software, maker data, exposure, XMP, IPTC, comments</span></label>
-    <label style="display:block"><input type="radio" name="slevel" value="privacy"> <b>privacy</b> <span class="note">everything identifying or locating; keeps exposure settings (ISO, aperture, shutter)</span></label>
-    <label style="display:block"><input type="radio" name="slevel" value="location"> <b>location only</b> <span class="note">GPS, and XMP (which can repeat it); everything else stays</span></label>
-    <label style="display:block"><input type="radio" name="slevel" value="custom"> <b>custom</b> <span class="note">tick exactly what to remove below</span></label>
+  <div id="stripsetup">
+    <h3>strip metadata <span id="stripcount" class="note"></span></h3>
+    <div id="stripfiles" class="note" style="max-height:120px;overflow:auto;margin-bottom:8px"></div>
+    <div class="grp"><div class="gt">how much to remove</div>
+      <label style="display:block"><input type="radio" name="slevel" value="everything" checked> <b>everything</b> <span class="note">(default) GPS, dates, camera, serial numbers, owner, software, maker data, exposure, XMP, IPTC, comments</span></label>
+      <label style="display:block"><input type="radio" name="slevel" value="privacy"> <b>privacy</b> <span class="note">everything identifying or locating; keeps exposure settings (ISO, aperture, shutter)</span></label>
+      <label style="display:block"><input type="radio" name="slevel" value="location"> <b>location only</b> <span class="note">GPS, and XMP (which can repeat it); everything else stays</span></label>
+      <label style="display:block"><input type="radio" name="slevel" value="custom"> <b>custom</b> <span class="note">tick exactly what to remove below</span></label>
+    </div>
+    <div class="grp"><div class="gt">categories <span class="note">checked = removed · numbers = how many found in your file(s)</span></div><div id="scats"></div></div>
+    <div class="grp">
+      <label style="display:block"><input type="checkbox" id="keepori" checked> keep orientation (the rotate flag) <span class="note">unticking bakes the rotation into the pixels (JPEG is re-encoded)</span></label>
+      <label style="display:block"><input type="checkbox" id="keepicc" checked> keep the color profile <span class="note">not personal; removing it can shift colors</span></label>
+      <div class="note" style="margin-top:4px">always removed: embedded thumbnails, extra embedded images, anything appended after the image. JPEG/PNG pixels are never touched.</div>
+    </div>
+    <div class="grp"><div class="gt">save as</div>
+      <label style="display:block"><input type="radio" name="sout" value="files"> <b>individual files</b> <span class="note">named photo.clean.jpg. In the app you choose a folder once and the rest save there; in a browser each goes to Downloads</span></label>
+      <label style="display:block"><input type="radio" name="sout" value="zip"> <b>one ZIP file</b> <span class="note">best for many photos: a single save, folder structure kept</span></label>
+    </div>
+    <div class="drow"><button class="btn" id="strip-go">strip &amp; save</button><button class="btn" id="strip-cancel">cancel</button></div>
   </div>
-  <div class="grp"><div class="gt">categories <span class="note">checked = removed · numbers = how many found in your file(s)</span></div><div id="scats"></div></div>
-  <div class="grp">
-    <label style="display:block"><input type="checkbox" id="keepori" checked> keep orientation (the rotate flag) <span class="note">removing it would turn some photos sideways, so unticking it bakes the rotation into the pixels (JPEG is re-encoded)</span></label>
-    <label style="display:block"><input type="checkbox" id="keepicc" checked> keep the color profile <span class="note">not personal; removing it can shift colors</span></label>
-    <div class="note" style="margin-top:4px">always removed: embedded thumbnails, extra embedded images, anything appended after the image. JPEG/PNG pixels are never touched.</div>
+  <div id="stripprog" style="display:none">
+    <h3>stripping metadata <span id="spcount" class="note"></span></h3>
+    <div id="spbar"><div id="spfill"></div></div>
+    <div id="splist"></div>
+    <div id="spsum" style="margin-top:8px"></div>
+    <div class="drow"><button class="btn" id="sp-stop">stop</button><button class="btn" id="sp-done" style="display:none">done</button></div>
   </div>
-  <div class="drow"><button class="btn" id="strip-go">strip &amp; save</button><button class="btn" id="strip-cancel">cancel</button></div>
 </dialog>
 
 <dialog id="imgdlg">
@@ -481,6 +501,9 @@ $("fi").onchange=e=>{handleFiles([...e.target.files]);e.target.value=""};
 $("fimg").onchange=e=>{handleFiles([...e.target.files],"edit");e.target.value=""};
 $("fstrip").onchange=e=>{handleFiles([...e.target.files],"strip");e.target.value=""};
 $("b-strip").onclick=()=>$("fstrip").click();
+$("b-folder").onclick=()=>$("ffolder").click();
+$("ffolder").onchange=e=>{const fs=[...e.target.files].filter(f=>f.type.startsWith("image/"));fs.forEach(f=>{f.__path=f.webkitRelativePath||f.name});e.target.value="";
+  if(!fs.length){log("no photos found in that folder","w");return}handleFiles(fs,"strip")};
 
 /* ---------- files: text -> windows, images -> spin cycle ---------- */
 const imgQueue=[];
@@ -506,11 +529,28 @@ function handleFiles(list,forced){
   }
   routeImages(imgs,forced);
 }
+/* ---------- minimal ZIP writer (STORE: JPEG/PNG do not compress), UTF-8 names, no libraries ---------- */
+const CRC_T=(()=>{const t=new Uint32Array(256);for(let n=0;n<256;n++){let c=n;for(let k=0;k<8;k++)c=c&1?0xEDB88320^(c>>>1):c>>>1;t[n]=c>>>0}return t})();
+function crc32(u8){let c=0xFFFFFFFF;for(let i=0;i<u8.length;i++)c=CRC_T[(c^u8[i])&255]^(c>>>8);return(c^0xFFFFFFFF)>>>0}
+function safeZipPath(n){return String(n).replace(/\\/g,"/").split("/").filter(p=>p&&p!=="."&&p!=="..").join("/")||"file"}
+function makeZip(entries){
+  const enc=new TextEncoder(),parts=[],cd=[];let off=0;const d=new Date();
+  const dt=((d.getHours()<<11)|(d.getMinutes()<<5)|(d.getSeconds()>>1))&0xFFFF,dd=(((d.getFullYear()-1980)<<9)|((d.getMonth()+1)<<5)|d.getDate())&0xFFFF;
+  for(const e of entries){const nm=enc.encode(e.name),crc=crc32(e.bytes),sz=e.bytes.length;
+    const lh=new DataView(new ArrayBuffer(30));lh.setUint32(0,0x04034b50,true);lh.setUint16(4,20,true);lh.setUint16(6,0x0800,true);lh.setUint16(8,0,true);lh.setUint16(10,dt,true);lh.setUint16(12,dd,true);lh.setUint32(14,crc,true);lh.setUint32(18,sz,true);lh.setUint32(22,sz,true);lh.setUint16(26,nm.length,true);lh.setUint16(28,0,true);
+    parts.push(lh.buffer,nm,e.bytes);
+    const ch=new DataView(new ArrayBuffer(46));ch.setUint32(0,0x02014b50,true);ch.setUint16(4,20,true);ch.setUint16(6,20,true);ch.setUint16(8,0x0800,true);ch.setUint16(10,0,true);ch.setUint16(12,dt,true);ch.setUint16(14,dd,true);ch.setUint32(16,crc,true);ch.setUint32(20,sz,true);ch.setUint32(24,sz,true);ch.setUint16(28,nm.length,true);ch.setUint32(42,off,true);
+    cd.push(ch.buffer,nm);off+=30+nm.length+sz}
+  let cdSize=0;for(const p of cd)cdSize+=p.byteLength;
+  const end=new DataView(new ArrayBuffer(22));end.setUint32(0,0x06054b50,true);end.setUint16(8,entries.length,true);end.setUint16(10,entries.length,true);end.setUint32(12,cdSize,true);end.setUint32(16,off,true);
+  return new Blob([...parts,...cd,end.buffer],{type:"application/zip"})}
+function fmtBytes(n){return n>=1048576?(n/1048576).toFixed(1)+" MB":n>=1024?(n/1024).toFixed(0)+" KB":n+" B"}
+
 /* ---------- strip metadata only ---------- */
 let stripOpts=null,stripFiles=[];
 function curLevel(){return document.querySelector("input[name=slevel]:checked").value}
 function checkedCats(){return[...document.querySelectorAll("#scats input:checked")].map(i=>i.dataset.cat)}
-function savePrefs(){lsSet("stripPrefs",JSON.stringify({level:curLevel(),remove:checkedCats(),keepOri:$("keepori").checked,keepIcc:$("keepicc").checked}))}
+function savePrefs(){lsSet("stripPrefs",JSON.stringify({level:curLevel(),remove:checkedCats(),keepOri:$("keepori").checked,keepIcc:$("keepicc").checked,out:(document.querySelector("input[name=sout]:checked")||{}).value}))}
 function applyLevel(){const lv=curLevel(),boxes=document.querySelectorAll("#scats input");
   if(lv!=="custom"){const set=new Set(stripOpts.levels[lv]);boxes.forEach(b=>{b.checked=set.has(b.dataset.cat);b.disabled=true})}else boxes.forEach(b=>b.disabled=false);savePrefs()}
 async function openStrip(files){
@@ -523,6 +563,8 @@ async function openStrip(files){
   $("keepori").checked=pr.keepOri!==false;$("keepicc").checked=pr.keepIcc!==false;
   applyLevel();if(lv==="custom"&&pr.remove){const s=new Set(pr.remove);document.querySelectorAll("#scats input").forEach(b=>b.checked=s.has(b.dataset.cat))}
   stripOpts.categories.forEach(c=>{$("f-"+c.id).textContent=""});
+  $("stripsetup").style.display="block";$("stripprog").style.display="none";
+  const om=pr.out||(window.__NATIVE__?"files":"zip");document.querySelector("input[name=sout][value="+(files.length>1?om:"files")+"]").checked=true;
   $("stripcount").textContent="("+files.length+" file"+(files.length>1?"s":"")+")";$("stripfiles").textContent="looking inside the file(s)…";$("stripdlg").showModal();
   const lines=[],tot={};
   for(const f of files.slice(0,40)){try{const r=await api("/api/image/inspect",{data:await readB64(f)});
@@ -535,19 +577,42 @@ async function openStrip(files){
 document.querySelectorAll("input[name=slevel]").forEach(r=>r.onchange=applyLevel);
 $("keepori").onchange=$("keepicc").onchange=savePrefs;
 $("strip-cancel").onclick=()=>$("stripdlg").close();
+let stripStop=false;
+$("sp-stop").onclick=()=>{stripStop=true;$("sp-stop").disabled=true;$("sp-stop").textContent="stopping…"};
+$("sp-done").onclick=()=>{$("stripdlg").close();$("stripsetup").style.display="block";$("stripprog").style.display="none"};
+$("stripdlg").addEventListener("cancel",e=>{if($("stripprog").style.display!=="none"&&$("sp-done").style.display==="none"){e.preventDefault()}});   /* Esc cannot abandon a batch half-way: use stop */
 $("strip-go").onclick=async()=>{
-  const files=stripFiles,lv=curLevel(),rm=checkedCats(),ko=$("keepori").checked,ki=$("keepicc").checked;savePrefs();$("stripdlg").close();
-  if(window.__NATIVE__&&files.length>1){try{await api("/native/batch",{on:true});log("batch: choose a folder once; the rest save there automatically","w")}catch(e){}}
-  let n=0;
-  for(const f of files){const done=busy("stripping metadata: "+f.name+" ...");
-    try{const r=await api("/api/image/strip",{data:await readB64(f),level:lv,remove:rm,keep_orientation:ko,keep_icc:ki});done();
-      const bin=atob(r.b64),u=new Uint8Array(bin.length);for(let i=0;i<bin.length;i++)u[i]=bin.charCodeAt(i);
-      const nm=f.name.replace(/\.[^.]*$/,"")+".clean."+r.ext;download(nm,new Blob([u],{type:r.mime}));
-      const p=r.report;log(f.name+": removed "+(p.removed.join(", ")||"nothing")+" | kept "+(p.kept.join(", ")||"nothing")+" | "+(p.lossless?"lossless, pixels untouched":"re-encoded")+(p.verified?" | verified clean":" | NOT VERIFIED, left: "+p.leftover.join(", ")),p.verified?"g":"w");
-      p.notes.forEach(t=>log("  note: "+t,"w"));n++}
-    catch(e){done();log(f.name+": "+e.message,"e")}}
-  if(window.__NATIVE__&&files.length>1){try{await api("/native/batch",{on:false})}catch(e){}}
-  log("metadata strip finished: "+n+" of "+files.length+" file(s) done","g")};
+  const files=stripFiles,lv=curLevel(),rm=checkedCats(),ko=$("keepori").checked,ki=$("keepicc").checked,mode=document.querySelector("input[name=sout]:checked").value;
+  savePrefs();stripStop=false;
+  $("stripsetup").style.display="none";$("stripprog").style.display="block";$("sp-stop").style.display="inline-block";$("sp-stop").disabled=false;$("sp-stop").textContent="stop";$("sp-done").style.display="none";
+  $("splist").innerHTML="";$("spsum").innerHTML="";$("spfill").style.width="0";$("spcount").textContent="(0 of "+files.length+")";
+  if(window.__NATIVE__&&mode==="files"&&files.length>1){try{await api("/native/batch",{on:true});log("batch: choose a folder once; the rest save there automatically","w")}catch(e){}}
+  const zip=[],used=new Set(),st={done:0,ok:0,warn:0,err:0,bin:0,bout:0,found:{}};
+  const row=(cls,text,title)=>{const d=document.createElement("div");d.className=cls;d.textContent=text;if(title)d.title=title;$("splist").appendChild(d);$("splist").scrollTop=1e9};
+  const short=a=>a.length>3?a.slice(0,3).join(", ")+" +"+(a.length-3)+" more":(a.join(", ")||"nothing to remove");
+  for(let i=0;i<files.length;i++){
+    if(stripStop){row("spw","stopped: "+(files.length-i)+" file(s) not processed");break}
+    const f=files[i],label=f.__path||f.name;
+    try{const r=await api("/api/image/strip",{data:await readB64(f),level:lv,remove:rm,keep_orientation:ko,keep_icc:ki}),p=r.report;
+      const bin=atob(r.b64),u=new Uint8Array(bin.length);for(let k=0;k<bin.length;k++)u[k]=bin.charCodeAt(k);
+      const rel=label.replace(/\.[^./]*$/,"")+".clean."+r.ext;
+      if(mode==="zip"){let nm=safeZipPath(rel),n=1;while(used.has(nm.toLowerCase())){nm=safeZipPath(rel).replace(/(\.[^./]*)$/," ("+(n++)+")$1")}used.add(nm.toLowerCase());zip.push({name:nm,bytes:u})}
+      else download(f.name.replace(/\.[^.]*$/,"")+".clean."+r.ext,new Blob([u],{type:r.mime}));
+      st.bin+=p.bytes_in;st.bout+=p.bytes_out;for(const k in p.found)st.found[k]=(st.found[k]||0)+1;
+      const what=short(p.removed)+" · "+fmtBytes(p.bytes_in)+" → "+fmtBytes(p.bytes_out)+(p.lossless?"":" · re-encoded");
+      if(p.verified){st.ok++;row("spok","✓ "+label+"  —  "+what,p.removed.join(", "))}else{st.warn++;row("spw","⚠ "+label+"  —  NOT VERIFIED, left: "+p.leftover.join(", "))}
+      p.notes.forEach(t=>row("spw","    note: "+t));
+      log(f.name+": "+(p.verified?"verified clean":"NOT VERIFIED")+" | removed "+(p.removed.join(", ")||"nothing"),p.verified?"g":"w")}
+    catch(e){st.err++;row("spe","✗ "+label+"  —  "+e.message);log(f.name+": "+e.message,"e")}
+    st.done++;$("spfill").style.width=Math.round(100*st.done/files.length)+"%";$("spcount").textContent="("+st.done+" of "+files.length+")"}
+  if(mode==="zip"&&zip.length){const d=new Date(),p2=n=>String(n).padStart(2,"0");
+    const nm="cleaned-photos-"+d.getFullYear()+p2(d.getMonth()+1)+p2(d.getDate())+"-"+p2(d.getHours())+p2(d.getMinutes())+".zip";
+    download(nm,makeZip(zip));log("ZIP with "+zip.length+" photo(s): "+nm+" (save dialog opened)","g")}
+  if(window.__NATIVE__&&mode==="files"&&files.length>1){try{await api("/native/batch",{on:false})}catch(e){}}
+  const cats=Object.keys(st.found).map(k=>(stripOpts.categories.find(c=>c.id===k)||{label:k}).label+": "+st.found[k]+" photo"+(st.found[k]>1?"s":"")).join("  ·  ");
+  $("spsum").innerHTML='<b class="'+(st.err||st.warn?"spw":"spok")+'">'+(st.err||st.warn?"finished with problems":"done")+'</b> · '+st.ok+' stripped &amp; verified'+(st.warn?' · '+st.warn+' not verified':'')+(st.err?' · '+st.err+' failed':'')+' · '+fmtBytes(st.bin)+' → '+fmtBytes(st.bout)+(cats?'<div class="note" style="margin-top:4px">found and removed: '+esc(cats)+'</div>':'');
+  $("sp-stop").style.display="none";$("sp-done").style.display="inline-block";
+  log("metadata strip finished: "+st.ok+" ok, "+st.warn+" unverified, "+st.err+" failed of "+files.length,st.err||st.warn?"w":"g")};
 
 /* ---------- image editor: shapes (rect / ellipse / polygon) with solid | blur | pixelate; server renders the final ---------- */
 let curImg=null,imgEl=null,shapes=[],sel=-1,selSet=new Set(),lastClick=-1,tool="select",undoS=[],redoS=[],finalImg=null,showFinal=false,finalViewed=false,zoom=1,nextId=1;
@@ -749,7 +814,16 @@ let dragDepth=0;
 window.addEventListener("dragenter",e=>{e.preventDefault();dragDepth++;$("drop").style.display="flex"});
 window.addEventListener("dragleave",e=>{dragDepth=Math.max(0,dragDepth-1);if(!dragDepth)$("drop").style.display="none"});
 window.addEventListener("dragover",e=>e.preventDefault());
-window.addEventListener("drop",e=>{e.preventDefault();dragDepth=0;$("drop").style.display="none";if(e.dataTransfer.files.length)handleFiles([...e.dataTransfer.files])});
+async function filesFromDrop(dt){ /* expands dropped FOLDERS recursively and remembers each file's relative path */
+  const items=[...(dt.items||[])];
+  if(!items.length||!items[0].webkitGetAsEntry)return[...dt.files];
+  const entries=items.map(it=>it.webkitGetAsEntry()).filter(Boolean),out=[];   // must be taken synchronously during the drop event
+  async function walk(en,path){
+    if(en.isFile){const f=await new Promise((res,rej)=>en.file(res,rej));f.__path=path+f.name;out.push(f)}
+    else if(en.isDirectory){const rd=en.createReader();let part;do{part=await new Promise((res,rej)=>rd.readEntries(res,rej));for(const x of part)await walk(x,path+en.name+"/")}while(part.length)}}
+  for(const en of entries)await walk(en,"");
+  return out.length?out:[...dt.files]}
+window.addEventListener("drop",e=>{e.preventDefault();dragDepth=0;$("drop").style.display="none";if(e.dataTransfer.files.length||(e.dataTransfer.items&&e.dataTransfer.items.length)){filesFromDrop(e.dataTransfer).then(fs=>{if(fs.length)handleFiles(fs)})}});
 $("ta").addEventListener("paste",e=>{const fl=[...(e.clipboardData?.files||[])];if(fl.length){e.preventDefault();handleFiles(fl)}});
 
 /* ---------- demo (fake data only) ---------- */
@@ -766,7 +840,7 @@ function loadDemo(){if(wins.length===1&&!wins[0].text&&wins[0].name==="scratch")
 $("b-demo").onclick=loadDemo;
 
 /* ---------- keyboard: alt+letter ---------- */
-const KEYS={b:actBlacklist,e:()=>$("b-terms").click(),a:actAllow,k:actBlock,r:actReset,y:actCopy,d:actDownload,o:()=>$("fi").click(),i:()=>$("fimg").click(),s:()=>$("fstrip").click(),n:()=>newWin(),x:()=>$("b-clear").click(),m:loadDemo,h:()=>$("b-theme").click()};
+const KEYS={b:actBlacklist,e:()=>$("b-terms").click(),a:actAllow,k:actBlock,r:actReset,y:actCopy,d:actDownload,o:()=>$("fi").click(),i:()=>$("fimg").click(),s:()=>$("fstrip").click(),p:()=>$("ffolder").click(),n:()=>newWin(),x:()=>$("b-clear").click(),m:loadDemo,h:()=>$("b-theme").click()};
 document.addEventListener("keydown",e=>{if(!e.altKey||e.ctrlKey||e.metaKey)return;const f=KEYS[(e.key||"").toLowerCase()];if(f){e.preventDefault();f()}});
 
 /* ---------- go ---------- */

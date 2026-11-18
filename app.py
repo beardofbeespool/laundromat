@@ -192,8 +192,21 @@ def main():
     channel.registerObject("bridge", bridge)
     page.setWebChannel(channel, QWebEngineScript.ScriptWorldId.MainWorld)
 
+    SAVES = []
+
     def on_download(d):
         name = d.downloadFileName()
+        if SELFTEST:  # no dialog in the headless test: save to a folder like the dialog/batch logic would, and record it
+            folder = os.path.join(os.environ.get("HOME", "/tmp"), "selftest-saves")
+            os.makedirs(folder, exist_ok=True)
+            if BATCH["on"] and not BATCH["dir"]:
+                BATCH["dir"] = folder
+            path = unique_path(folder, name)
+            d.setDownloadDirectory(os.path.dirname(path))
+            d.setDownloadFileName(os.path.basename(path))
+            d.accept()
+            SAVES.append(path)
+            return
         if BATCH["on"] and BATCH["dir"]:
             path = unique_path(BATCH["dir"], name)
         else:
@@ -254,6 +267,7 @@ def main():
         arg = lambda name: sys.argv[sys.argv.index(name) + 1] if name in sys.argv else None
         shot, editor_img, editor_shot = arg("--shot"), arg("--editor-image"), arg("--editor-shot")
         strip_img, strip_shot = arg("--strip-image"), arg("--strip-shot")
+        batch_dir, batch_shot = arg("--batch-dir"), arg("--batch-shot")
         expect_faces = int(arg("--expect-faces") or 0)
         state = {"good": True}
 
@@ -287,6 +301,64 @@ def main():
                 page.runJavaScript(js, cb)
             QTimer.singleShot(15000, check_editor)
 
+        def batch_stage(next_stage):
+            """Drop a folder of photos through the real page: strip to ONE ZIP, then to individual files; verify what landed on disk."""
+            import base64
+            import zipfile
+            import strip as _strip
+            names = sorted(os.listdir(batch_dir))
+            js_files = []
+            for n in names:
+                with open(os.path.join(batch_dir, n), "rb") as fh:
+                    js_files.append("['%s','%s','%s']" % (n, "image/png" if n.endswith(".png") else "image/jpeg", base64.b64encode(fh.read()).decode()))
+            page.runJavaScript("(function(){var L=[%s].map(function(t){var b=atob(t[2]),u=new Uint8Array(b.length);for(var i=0;i<b.length;i++)u[i]=b.charCodeAt(i);"
+                               "var f=new File([u],t[0],{type:t[1]});f.__path='holiday/'+t[0];return f});window.__bf=L;openStrip(L)})()" % ",".join(js_files))
+            res = {}
+
+            def run_mode(mode, then):
+                page.runJavaScript("document.querySelector('input[name=sout][value=%s]').checked=true;document.getElementById('strip-go').click();0" % mode)
+
+                def probe():
+                    page.runJavaScript("JSON.stringify({sum:document.getElementById('spsum').innerText,rows:document.querySelectorAll('#splist div').length,"
+                                       "done:document.getElementById('sp-done').style.display,fill:document.getElementById('spfill').style.width})",
+                                       lambda raw: (res.__setitem__(mode, json.loads(raw)), then()))
+                QTimer.singleShot(9000, probe)
+
+            def finish_batch():
+                zips = [s for s in SAVES if s.endswith(".zip")]
+                files = [s for s in SAVES if not s.endswith(".zip")]
+                ok_ = True
+                zr = res.get("zip", {})
+                print("batch (zip): summary shown:", "yes" if "stripped" in zr.get("sum", "") and zr.get("done") == "inline-block" and zr.get("fill") == "100%" else "NO",
+                      "| rows:", zr.get("rows"), "|", zr.get("sum", "").replace("\n", " ")[:110])
+                ok_ = ok_ and "stripped" in zr.get("sum", "") and zr.get("done") == "inline-block"
+                try:
+                    z = zipfile.ZipFile(zips[0])
+                    bad = z.testzip()
+                    inner = z.namelist()
+                    clean = all(not _strip.inspect(z.read(n))["found"] for n in inner)
+                    zip_ok = bad is None and len(inner) == len(names) and all(n.startswith("holiday/") and ".clean." in n for n in inner) and clean
+                    print("batch ZIP on disk: %d entries, CRC ok: %s, folder structure kept: %s, every photo verified clean: %s" % (
+                        len(inner), bad is None, all(n.startswith("holiday/") for n in inner), clean))
+                except Exception as e:
+                    zip_ok = False
+                    print("batch ZIP on disk: NO (%s)" % type(e).__name__)
+                ok_ = ok_ and zip_ok
+                files_ok = len(files) == len(names) and all(".clean." in os.path.basename(f) for f in files) and all(not _strip.inspect(open(f, "rb").read())["found"] for f in files)
+                print("batch (individual files): %d saved to one folder after a single prompt, all verified clean: %s" % (len(files), "yes" if files_ok else "NO"))
+                ok_ = ok_ and files_ok
+                if batch_shot:
+                    print("batch screenshot:", "saved" if view.grab().save(batch_shot) else "FAILED")
+                state["good"] = state["good"] and ok_
+                page.runJavaScript("document.getElementById('sp-done').click();0")
+                QTimer.singleShot(400, next_stage)
+
+            def second():
+                page.runJavaScript("document.getElementById('sp-done').click();openStrip(window.__bf);0")
+                QTimer.singleShot(3500, lambda: run_mode("files", finish_batch))
+
+            QTimer.singleShot(3500, lambda: run_mode("zip", second))
+
         def strip_stage(next_stage):
             """The strip-metadata dialog must open, list what the photo contains, and preselect 'everything' (all 12 categories)."""
             import base64
@@ -306,7 +378,7 @@ def main():
                     print("strip screenshot:", "saved" if view.grab().save(strip_shot) else "FAILED")
                 state["good"] = state["good"] and good3
                 page.runJavaScript("document.getElementById('stripdlg').close();0")
-                QTimer.singleShot(400, next_stage)
+                QTimer.singleShot(400, (lambda: batch_stage(next_stage)) if batch_dir else next_stage)
             QTimer.singleShot(4500, lambda: page.runJavaScript(probe, cb3))
 
         def align_stage(next_stage):

@@ -33,8 +33,8 @@ the final image and "check final output" is an optional preview of exactly what 
 detected. Browser mode needs `python-opencv` on the host for faces (the AppImage bundles its own); the `faces` indicator shows the state.
 
 ## Strip metadata only
-For photos you just want clean (no redaction): drop them in and choose "strip metadata only", or use the action (Alt+S) or the CLI:
-`laundromat strip photo.jpg` (default: everything), `--level privacy|location|custom --remove gps,date,...`, `--inspect` to list what a file contains.
+For photos you just want clean (no redaction): drop photos or a whole FOLDER onto the window and choose "strip metadata only" (or Alt+S for files, Alt+P for a folder). A batch shows progress and a summary and saves as one ZIP or as individual files. CLI:
+`laundromat strip photo.jpg` or `laundromat strip folder/ -r -o clean/` (default: everything), `--level privacy|location|custom --remove gps,date,...`, `--inspect` to list what a file contains.
 JPEG/PNG pixels are copied untouched; orientation and color profile are kept unless you say otherwise; the output is re-inspected and reported.
 
 ## AppImage (native window, no server)

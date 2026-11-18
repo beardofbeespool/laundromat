@@ -2,6 +2,16 @@
 
 Versioning: semver. Every release = a commit, an annotated `vX.Y.Z` tag, and an AppImage (+ sha256) attached to the Gitea release.
 
+## 0.3.1
+- New: **batch metadata stripping** from the main interface. Action "p: strip a whole folder of photos..." (folder picker), you can also DRAG a folder
+  (or many photos) onto the window (folders are expanded recursively, relative paths kept), and "s: strip metadata (pick photos)..." takes many files.
+  The strip dialog now has "save as": **one ZIP** (a single save, folder structure kept; own ZIP writer, verified against Python's zipfile) or
+  **individual files** (in the app: choose a folder once, the rest save there automatically). A progress bar, a live per-photo result list (checkmark /
+  warning / error, categories removed, size before -> after), a **stop** button, and a summary (how many verified clean, total size change, what was found
+  in how many photos). Esc cannot abandon a running batch (use stop).
+- Test: the container self-test drops a folder of 6 fake-metadata photos through the real page and checks both outputs on disk (ZIP: CRCs, folder
+  structure, every photo re-inspects clean; individual files: one prompt, all clean). Fixtures in tests/fixtures/batch.
+
 ## 0.3.0
 - New: **strip metadata only** for JPEG/PNG (and WebP/TIFF/BMP/GIF re-encoded), no OCR/faces needed. Default = remove EVERYTHING (GPS, dates, camera,
   serial numbers, owner/copyright/description, software, maker note, exposure, XMP, IPTC, comments, embedded thumbnails and anything appended after the
