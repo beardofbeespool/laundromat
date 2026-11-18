@@ -739,7 +739,33 @@ def main():
                     print("Qt dialogs follow the page theme (navy applied):", "yes" if navy else "NO")
                     state["good"] = state["good"] and navy
                     page.runJavaScript("setTheme('kvm');0")
-                    QTimer.singleShot(600, next_stage)
+                    QTimer.singleShot(600, wrap_check)
+
+                def wrap_check():
+                    """Word wrap (alt+w): the demo's long lines wrap in both panes and every clean line starts level with its dirty line; sync scroll maps by line."""
+                    page.runJavaScript("document.dispatchEvent(new KeyboardEvent('keydown',{key:'w',altKey:true,bubbles:true,cancelable:true}));0")
+                    probe = ("(function(){var ta=document.getElementById('ta'),lv=document.getElementById('live'),ls=lv.querySelectorAll('.ln'),t=dirtyTops||[],o=ls.length?ls[0].offsetTop:0,mx=0;"
+                             "for(var i=0;i<ls.length&&i<t.length-1;i++)mx=Math.max(mx,Math.abs((ls[i].offsetTop-o)-t[i]));"
+                             "var cs=getComputedStyle(ta),inner=ta.scrollHeight-parseFloat(cs.paddingTop)-parseFloat(cs.paddingBottom);"
+                             "var lh=parseFloat(getComputedStyle(lv).lineHeight)||19,wrapped=t.length>1&&t[t.length-1]>(t.length-1)*lh*1.2;"
+                             "return JSON.stringify({on:wrapOn(),lines:ls.length,dirty:t.length-1,diff:mx,mirror:(ta.scrollHeight>ta.clientHeight+1?Math.abs(inner-(t[t.length-1]||0)):Math.max(0,(t[t.length-1]||0)-inner)),wrapped:wrapped})})()")
+
+                    def scrolled(d):
+                        js2 = ("(function(){var ta=document.getElementById('ta'),lv=document.getElementById('live');"
+                               "return JSON.stringify({ta:ta.scrollTop,live:lv.scrollTop,max:ta.scrollHeight-ta.clientHeight})})()")
+
+                        def got2(raw2):
+                            s = json.loads(raw2)
+                            synced = s["max"] <= 0 or abs(s["ta"] - s["live"]) <= 2
+                            good = d["on"] and d["wrapped"] and d["lines"] == d["dirty"] and d["diff"] <= 1.5 and d["mirror"] < 3 and synced
+                            print("word wrap: lines wrap and stay aligned across both panes:", "yes" if good else "NO",
+                                  "(%d lines, max line offset %.1fpx, mirror vs textarea %.1fpx, sync scroll %s)" % (d["lines"], d["diff"], d["mirror"], "ok" if synced else "OFF"))
+                            state["good"] = state["good"] and good
+                            page.runJavaScript("document.dispatchEvent(new KeyboardEvent('keydown',{key:'w',altKey:true,bubbles:true,cancelable:true}));0")
+                            QTimer.singleShot(800, next_stage)
+                        page.runJavaScript("document.getElementById('ta').scrollTop=40;0")
+                        QTimer.singleShot(500, lambda: page.runJavaScript(js2, got2))
+                    QTimer.singleShot(1500, lambda: page.runJavaScript(probe, lambda raw: scrolled(json.loads(raw))))
                 page.runJavaScript("setTheme('navy');0")
                 QTimer.singleShot(1200, check_theme)
             QTimer.singleShot(1800, lambda: page.runJavaScript(measure, cb2))

@@ -8,7 +8,7 @@ Uses the shared **pii-guard engine** (`~/.claude/pii-guard`), the same knowledge
 Open the AppImage (`dist/` after a build, or the latest Gitea release). Themes: kvm, navy, phosphor, amber (the `h` action).
 
 ## The window
-Side-by-side DIRTY (stays in the browser) and CLEAN (live), synced scrolling (tick box), draggable divider, tmux-style windows, drag-and-drop files, console log, stats meters.
+Side-by-side DIRTY and CLEAN (live), synced scrolling (tick box), word wrap (tick box or alt+w; lines stay aligned), draggable divider, tmux-style windows, drag-and-drop files, console log, stats meters.
 Actions (Alt+letter): blacklist selection (hashed, persistent) · add terms · allow (session) · block (session, memory only) · copy / download clean · open files · wash an image · demo (fake data) · theme.
 Images: metadata stripped, OCR redaction (normal/inverted/sparse), draw extra black boxes, per-image approval before download, full resolution kept. Faces, handwriting and logos are NOT detected.
 If the engine suspects a leftover, the output is still shown (redacted) with a FLAGGED warning and red outlines on likely culprits; only a real engine error blocks. `wash --strict` withholds everything instead.

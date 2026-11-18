@@ -130,6 +130,9 @@ States: **hover** = solid selection bar (rows) or accent border (inline). **focu
 
 `#app` is a grid: top banner / `#mid` / footer, `gap:14px`. `#mid` = left column (flagbar, split dirty|clean panes, console 138px) + the 300px side column
 (stats, windows, actions). The side column scrolls (never overlaps) when the window is shorter than its content; the windows list shrinks first.
+**Word wrap** (`[ ] wrap` in the dirty pane's title, alt+w, remembered) wraps both panes. Alignment still holds: the clean pane renders one `.ln` block per line,
+padded to the height its dirty line wraps to (measured with a hidden mirror of the textarea), and sync scroll maps by line and fraction of line instead of by pixel.
+A clean line can only end up taller than its dirty line if a placeholder is longer than the text it replaced; the scroll mapping keeps the top of the view in step anyway.
 The two panes scroll in sync by default and **their lines must stay aligned** (the flagged banner sits *above* both panes for that reason; the
 self-test measures 0.0px difference).
 

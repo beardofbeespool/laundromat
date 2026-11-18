@@ -2,6 +2,12 @@
 
 Versioning: semver. Every release = a commit, an annotated `vX.Y.Z` tag, and an AppImage (+ sha256) attached to the Gitea release.
 
+## 0.4.2
+- **Word wrap**: `[ ] wrap` in the dirty pane's title (alt+w, remembered). Both panes wrap; every clean line still starts level with its dirty line (the clean pane pads each
+  line to the height its dirty line wraps to) and sync scroll follows by line. Works with sync scroll on or off; the divider and window resizes re-measure.
+- Fix: with sync scroll off, the clean pane used to wrap while the dirty pane did not; wrapping is now one explicit setting for both.
+- Self-test: word-wrap alignment check (max line offset, mirror vs textarea height, sync scroll).
+
 ## 0.4.1
 - Retired the browser dev/testing mode: `run.sh`, the dev URL hashes (`#dlg=`, `#shot=`, `#demo`, theme hashes) and the dev-only `/_wait` endpoint are gone. Test with the AppImage.
   `laundromat.py serve` stays only for LAN self-hosting (password required off loopback) and a possible later Docker image.

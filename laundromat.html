@@ -53,8 +53,13 @@ body::after{content:"";position:fixed;inset:0;pointer-events:none;background:rep
 #split{display:grid;grid-template-columns:var(--lw,1fr) 14px minmax(0,1fr);min-height:0}
 #vsplit{cursor:col-resize;touch-action:none;background:linear-gradient(var(--dim),var(--dim)) center/2px 100% no-repeat;opacity:.5;margin:6px 0}
 #vsplit:hover{opacity:1;background:linear-gradient(var(--acc),var(--acc)) center/3px 100% no-repeat}
-#ta,#live{flex:1;min-height:0;border:0;background:transparent;color:var(--fg);font:inherit;padding:14px 12px 10px;white-space:pre-wrap;overflow:auto;outline:none;resize:none;text-shadow:inherit;border-radius:inherit;tab-size:4}
+#ta,#live{flex:1;min-height:0;border:0;background:transparent;color:var(--fg);font:inherit;padding:14px 12px 10px;white-space:pre;overflow:auto;outline:none;resize:none;text-shadow:inherit;border-radius:inherit;tab-size:4}
 #split.sync #ta,#split.sync #live{white-space:pre;overflow:scroll}
+/* word wrap (alt+w): both panes wrap the same way; the clean pane renders one .ln per line, padded to the dirty line's wrapped height, so lines stay aligned */
+#split.wrap #ta,#split.wrap #live,#wrapmirror{white-space:pre-wrap;overflow-wrap:break-word;word-break:normal}
+#split.wrap #ta,#split.wrap #live{overflow-x:hidden;overflow-y:scroll}
+#live .ln:empty::before,#wrapmirror div:empty::before{content:"\200b"}
+#wrapmirror{position:absolute;left:-99999px;top:0;visibility:hidden;font:inherit;tab-size:4;line-height:inherit;box-sizing:content-box}
 #ta::placeholder{color:var(--dim)}
 #live{word-break:normal}
 .ph{background:var(--ph-bg);color:var(--ph-fg);border-radius:3px;padding:0 2px;text-shadow:none}
@@ -226,7 +231,7 @@ input[type=color]{width:46px;height:26px;padding:0;border:1px solid var(--acc);b
       <div id="split" class="sync">
         <section class="panel p-dirty">
           <div class="t"><i>┤</i><sup>1</sup><span class="hk">d</span>irty <span style="color:var(--dim)">· stays in this browser</span><i>├</i></div>
-          <div class="t r"><i>┤</i><label><input type="checkbox" id="sync" checked> sync scroll</label><i>├</i></div>
+          <div class="t r"><i>┤</i><label><input type="checkbox" id="sync" checked> sync scroll</label> <label title="word wrap (alt+w)"><input type="checkbox" id="wrap"><span class="hk">w</span>rap</label><i>├</i></div>
           <textarea id="ta" spellcheck="false" wrap="off" placeholder="paste, type or drop files here... drop PHOTOS or a whole FOLDER to strip their metadata in bulk"></textarea>
         </section>
         <div id="vsplit" title="drag to resize · double-click to reset"></div>
@@ -599,7 +604,7 @@ function preview(now){
     try{const r=forceFlag(await api("/api/preview",{text:t}));if(my!==seq)return;
       lastOut=r.text;last={red:r.redactions,sec:r.secret_hits,bl:r.blacklist_hits,lines:t.split("\n").length,chars:t.length,withheld:r.withheld,flagged:r.flagged,why:r.why};
       const marked=r.flagged?markSuspects(esc(r.text),r.why):esc(r.text);
-      $("live").innerHTML=ph(marked);
+      $("live").innerHTML=wrapOn()?ph(marked).split("\n").map(l=>'<div class="ln">'+l+"</div>").join(""):ph(marked);fitLines();
       wins[cur].flag=r.flagged?r.why:(r.withheld?"withheld: "+r.why:"");
       setFlagBar(r,(marked.match(/class="sus"/g)||[]).length);renderWins();
       $("livestat").textContent=r.withheld?"· WITHHELD: "+r.why:(r.flagged?"· ⚠ FLAGGED":"· "+r.redactions+" redactions");
@@ -609,12 +614,34 @@ function preview(now){
 }
 $("ta").addEventListener("input",()=>{saveCur();preview(false)});
 
-/* ---------- sync scroll + resizable divider ---------- */
-function link(a,b){a.addEventListener("scroll",()=>{if(!$("sync").checked)return;
-  if(b.scrollTop!==a.scrollTop)b.scrollTop=a.scrollTop;if(b.scrollLeft!==a.scrollLeft)b.scrollLeft=a.scrollLeft})}
+/* ---------- sync scroll, word wrap + resizable divider ---------- */
+function wrapOn(){return $("wrap").checked}
+const mirror=document.createElement("div");mirror.id="wrapmirror";document.body.appendChild(mirror);
+let dirtyTops=null;   /* wrap mode: top of every dirty line (px, content coords) + total, from a hidden mirror of the textarea */
+function measureDirty(){const ta=$("ta"),cs=getComputedStyle(ta);
+  mirror.style.width=(ta.clientWidth-parseFloat(cs.paddingLeft)-parseFloat(cs.paddingRight))+"px";
+  const lines=ta.value.split("\n");mirror.innerHTML="";const f=document.createDocumentFragment();
+  for(const l of lines){const d=document.createElement("div");d.textContent=l;f.appendChild(d)}mirror.appendChild(f);
+  const t=[];for(const d of mirror.children)t.push(d.offsetTop);t.push(mirror.scrollHeight);dirtyTops=t}
+function fitLines(){ /* pad each clean line to the height its dirty line wraps to (a clean line can only be taller if a placeholder is longer than the original) */
+  if(!wrapOn()){dirtyTops=null;return}measureDirty();const ls=$("live").querySelectorAll(".ln");
+  if(ls.length!==dirtyTops.length-1)return;   /* line counts differ: nothing to align line by line */
+  ls.forEach((d,i)=>{d.style.minHeight=(dirtyTops[i+1]-dirtyTops[i])+"px"})}
+function liveTops(){const ls=$("live").querySelectorAll(".ln"),t=[];if(!ls.length)return null;const o=ls[0].offsetTop;ls.forEach(d=>t.push(d.offsetTop-o));const l=ls[ls.length-1];t.push(l.offsetTop-o+l.offsetHeight);return t}
+function mapLine(y,from,to){ /* same line, same fraction of that line */
+  let i=0;while(i<from.length-2&&from[i+1]<=y)i++;const h=from[i+1]-from[i]||1,f=Math.max(0,Math.min(1,(y-from[i])/h));return to[i]+f*(to[i+1]-to[i])}
+const quiet=new WeakMap();
+function link(a,b){a.addEventListener("scroll",()=>{if(!$("sync").checked)return;if((quiet.get(a)||0)>performance.now())return;
+  let y=a.scrollTop;
+  if(wrapOn()){const lt=liveTops();if(dirtyTops&&lt&&lt.length===dirtyTops.length)y=a===$("ta")?mapLine(y,dirtyTops,lt):mapLine(y,lt,dirtyTops)}
+  quiet.set(b,performance.now()+60);
+  if(Math.abs(b.scrollTop-y)>=1)b.scrollTop=y;if(b.scrollLeft!==a.scrollLeft)b.scrollLeft=a.scrollLeft})}
 link($("ta"),$("live"));link($("live"),$("ta"));
-function applySync(){const on=$("sync").checked;$("split").classList.toggle("sync",on);$("ta").setAttribute("wrap",on?"off":"soft");lsSet("sync",on?"1":"0")}
-$("sync").checked=lsGet("sync","1")==="1";$("sync").onchange=applySync;applySync();
+function applySync(){const on=$("sync").checked;$("split").classList.toggle("sync",on&&!wrapOn());lsSet("sync",on?"1":"0")}
+function applyWrap(){const on=wrapOn();$("split").classList.toggle("wrap",on);$("ta").setAttribute("wrap",on?"soft":"off");lsSet("wrap",on?"1":"0");applySync();preview(true)}
+$("sync").checked=lsGet("sync","1")==="1";$("sync").onchange=applySync;
+$("wrap").checked=lsGet("wrap","0")==="1";$("wrap").onchange=applyWrap;applyWrap();
+if(window.ResizeObserver){let rq=0;new ResizeObserver(()=>{if(wrapOn()&&!rq)rq=requestAnimationFrame(()=>{rq=0;fitLines()})}).observe($("ta"))}
 (function(){const sp=$("split"),dv=$("vsplit");let drag=false;const sv=lsGet("lw","");if(sv)sp.style.setProperty("--lw",sv);
   dv.onpointerdown=e=>{drag=true;dv.setPointerCapture(e.pointerId)};
   dv.onpointermove=e=>{if(!drag)return;const r=sp.getBoundingClientRect();sp.style.setProperty("--lw",Math.max(160,Math.min(r.width-174,e.clientX-r.left-7))+"px")};
@@ -1083,7 +1110,7 @@ function loadDemo(){if(wins.length===1&&!wins[0].text&&wins[0].name==="scratch")
 $("b-demo").onclick=loadDemo;
 
 /* ---------- keyboard: alt+letter ---------- */
-const KEYS={b:actBlacklist,e:()=>$("b-terms").click(),a:actAllow,k:actBlock,r:actReset,y:actCopy,d:actDownload,o:()=>$("fi").click(),i:()=>$("fimg").click(),s:()=>$("fstrip").click(),p:()=>$("ffolder").click(),n:()=>newWin(),x:()=>$("b-clear").click(),m:loadDemo,h:()=>$("b-theme").click()};
+const KEYS={b:actBlacklist,e:()=>$("b-terms").click(),a:actAllow,k:actBlock,r:actReset,y:actCopy,d:actDownload,o:()=>$("fi").click(),i:()=>$("fimg").click(),s:()=>$("fstrip").click(),p:()=>$("ffolder").click(),n:()=>newWin(),x:()=>$("b-clear").click(),m:loadDemo,h:()=>$("b-theme").click(),w:()=>{$("wrap").checked=!$("wrap").checked;applyWrap();log("word wrap "+(wrapOn()?"on":"off"))}};
 /* while a dialog is open it owns the keyboard: alt+letter presses the red letter of a button/label in THAT dialog (never an action behind it),
    enter runs its primary (.act.pri) button if the dialog says data-enter. */
 function dlgKeys(d,e){
