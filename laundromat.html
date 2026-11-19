@@ -572,10 +572,11 @@ function setFlagBar(r,n){const bar=$("flagbar"),pane=document.querySelector(".p-
   else{bar.style.display="none";pane.classList.remove("flagged")}
   $("livestat").classList.toggle("flag",!!(r.flagged||r.withheld))}
 function forceFlag(r){ /* self-test hook (window.__forceFlag): forces a flagged result with a fake leftover */
-  if(window.__forceFlag){r.flagged=true;r.why=window.__forceFlag;r.text+="\nleftover example: someone@example.org"}return r}
+  if(window.__forceFlag)return Object.assign({},r,{flagged:true,why:window.__forceFlag,text:r.text+"\nleftover example: someone@example.org"});return r}   /* a copy: never mutate a memoized result */
 async function checkWin(w){ /* flag status of a window that is not the current one (e.g. several dropped files) */
+  await new Promise(r=>setTimeout(r,400));if(w===wins[cur]||!wins.includes(w))return;   /* the current window's preview sets its flag: no second wash */
   const t=w.text;if(!t.trim()||t.length>2e6){w.flag="";return}
-  try{const r=forceFlag(await api("/api/preview",{text:t}));w.flag=r.flagged?r.why:(r.withheld?"withheld: "+r.why:"");renderWins();updateFlagPill()}catch(e){}}
+  try{const r=forceFlag(await washFor(w,t));w.flag=r.flagged?r.why:(r.withheld?"withheld: "+r.why:"");renderWins();updateFlagPill()}catch(e){}}
 function renderWins(){
   const w=$("wins");w.innerHTML="";
   wins.forEach((x,i)=>{const d=document.createElement("div");d.className="item"+(i===cur?" sel":"");
@@ -595,19 +596,25 @@ function markSuspects(html,why){
   rules.forEach(([k,rx])=>{if(why.includes(k))html=html.replace(rx,m=>'<span class="sus">'+m+'</span>')});return html}
 /* Big files (68k lines / 9 MB ~ 15 s in the engine): one wash at a time, a longer pause after typing, a spinner, and copy/download refuse
    to hand out output that is older than the text (isWashing). */
-let inflight=false,again=false,timerPending=false;
+let inflight=false,again=false,timerPending=false,listGen=0;
+const washMemo=new WeakMap();   /* window -> {t, gen, r}: switching windows or toggling wrap does not re-wash unchanged text */
+function relist(){listGen++;preview(true)}   /* blacklist / allow / block changed: every memo is stale */
+window.addEventListener("focus",()=>{listGen++});   /* terms may have been added elsewhere (CLI, hooks) while we were in the background */
+async function washFor(w,t){const m=washMemo.get(w);if(m&&m.t===t&&m.gen===listGen)return m.r;
+  const gen=listGen,r=await api("/api/preview",{text:t});washMemo.set(w,{t,gen,r});return r}
 function isWashing(){return timerPending||inflight}
+function estSecs(n){const w=Math.max(1,Math.min(16,(navigator.hardwareConcurrency||2)-1));return Math.max(1,Math.round(n/1e6*1.2/(n>=1e6?w:1)+0.5))}   /* ~1.2 s per MB per core; big texts are washed in parallel */
 function preview(now){
   clearTimeout(timer);timerPending=true;++seq;const n=$("ta").value.length;
   timer=setTimeout(()=>{timerPending=false;washNow()},now?0:(n>1e6?1500:n>2e5?600:250));
 }
 async function washNow(){
   if(inflight){again=true;return}
-  inflight=true;const n=$("ta").value.length,done=n>1e6?busy("washing "+fmtBytes(n)+" ("+$("ta").value.split("\n").length+" lines), about "+Math.max(2,Math.round(n/1e6*1.6))+" s ..."):null;
+  inflight=true;const n=$("ta").value.length,memo=washMemo.get(wins[cur]),hit=memo&&memo.t===$("ta").value&&memo.gen===listGen,done=n>1e6&&!hit?busy("washing "+fmtBytes(n)+" ("+$("ta").value.split("\n").length+" lines), about "+estSecs(n)+" s ..."):null;const t0=performance.now();
   try{
     const my=seq,t=$("ta").value;
       if(!t.trim()){$("live").textContent="";$("livestat").textContent="";wins[cur].flag="";setFlagBar({},0);renderWins();lastOut="";last={red:0,sec:0,bl:0,lines:0,chars:0,withheld:false,flagged:false,why:""};renderStats();return}
-      try{const r=forceFlag(await api("/api/preview",{text:t}));if(my!==seq)return;
+      try{const r=forceFlag(await washFor(wins[cur],t));if(my!==seq)return;
         lastOut=r.text;last={red:r.redactions,sec:r.secret_hits,bl:r.blacklist_hits,lines:t.split("\n").length,chars:t.length,withheld:r.withheld,flagged:r.flagged,why:r.why};
         const marked=r.flagged?markSuspects(esc(r.text),r.why):esc(r.text);
         $("live").innerHTML=wrapOn()?ph(marked).split("\n").map(l=>'<div class="ln">'+l+"</div>").join(""):ph(marked);fitLines();
@@ -616,7 +623,7 @@ async function washNow(){
         $("livestat").textContent=r.withheld?"· WITHHELD: "+r.why:(r.flagged?"· ⚠ FLAGGED":"· "+r.redactions+" redactions");
         pushSpark(r.redactions);renderStats();
       }catch(e){if(my===seq){last.withheld=true;$("live").textContent="engine error: "+e.message+" (output blocked)";renderStats()}}
-  }finally{inflight=false;if(done)done();if(again){again=false;washNow()}}
+  }finally{inflight=false;if(done){done();log("washed "+fmtBytes(n)+" in "+((performance.now()-t0)/1000).toFixed(1)+" s","g")}if(again){again=false;washNow()}}
 }
 $("ta").addEventListener("input",()=>{saveCur();preview(false)});
 
@@ -662,17 +669,17 @@ async function addTerms(terms){
   catch(e){log(e.message,"e");return false}}
 async function actBlacklist(){const s=taSel().replace(/ /g,"\n").trim();if(!s){log("select a word or phrase in the dirty pane first","w");return}
   if(!confirm("Block this from now on?\n\n    "+s.replace(/\n/g," ")+"\n\nOnly a salted hash is stored. It can't be read back later."))return;
-  if(await addTerms([s]))preview(true)}
+  if(await addTerms([s]))relist()}
 async function actAllow(){const s=taSel().trim();if(!s||/\s/.test(s)){log("select text on one line, no spaces","w");return}
-  try{const r=await api("/api/allow",{term:s});log("allowed this session: "+r.allowed+" item(s) — NOT redacted until reset","w");await status();preview(true)}catch(e){log(e.message,"e")}}
+  try{const r=await api("/api/allow",{term:s});log("allowed this session: "+r.allowed+" item(s) — NOT redacted until reset","w");await status();relist()}catch(e){log(e.message,"e")}}
 async function actBlock(){const s=taSel().trim();if(!s){log("select a word or phrase in the dirty pane first","w");return}
-  try{const r=await api("/api/block",{term:s});log("blocked this session: "+r.blocked+" item(s) (memory only)","g");await status();preview(true)}catch(e){log(e.message,"e")}}
-async function actReset(){await api("/api/allow/reset",{});await api("/api/block/reset",{});log("session allow/block lists cleared","g");await status();preview(true)}
+  try{const r=await api("/api/block",{term:s});log("blocked this session: "+r.blocked+" item(s) (memory only)","g");await status();relist()}catch(e){log(e.message,"e")}}
+async function actReset(){await api("/api/allow/reset",{});await api("/api/block/reset",{});log("session allow/block lists cleared","g");await status();relist()}
 for(const id of ["b-bl","b-allow","b-block"])$(id).onmousedown=e=>e.preventDefault();
 $("b-bl").onclick=actBlacklist;$("b-allow").onclick=actAllow;$("b-block").onclick=actBlock;$("b-reset").onclick=actReset;
 $("b-terms").onclick=()=>{$("termbox").value="";$("termdlg").showModal();$("termbox").focus()};
 $("termdlg").addEventListener("close",async()=>{if($("termdlg").returnValue!=="ok")return;
-  const lines=$("termbox").value.split("\n");$("termbox").value="";if(await addTerms(lines))preview(true)});
+  const lines=$("termbox").value.split("\n");$("termbox").value="";if(await addTerms(lines))relist()});
 
 /* ---------- output actions ---------- */
 function download(name,blob){const a=document.createElement("a");a.href=URL.createObjectURL(blob);a.download=name;document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},500)}

@@ -251,5 +251,73 @@ print("info faces available on this host:", core.faces_available())
 # there is no web server any more (removed in 0.4.3): the CLI must not offer one
 _sv = subprocess.run(PY + ["serve"], capture_output=True, text=True)
 (ok if _sv.returncode != 0 else bad)("no `serve` command (no web server, no port)")
+# ---- speed work (0.4.5): parallel chunk washing must give exactly the single-pass result (fake data only)
+import random as _rnd
+_rnd.seed(5)
+_pem = lambda: "-----BEGIN RSA PRIVATE KEY-----\n" + "\n".join("MIIEowIBAAKCAQEA%040x" % _rnd.getrandbits(160) for _ in range(5)) + "\n-----END RSA PRIVATE KEY-----"
+_blocks = [_pem,
+           lambda: '{\n  "HostConfig": {\n    "Binds": [\n      "/home/jordan/data:/data:rw",\n\n      "/srv/x/app:/app"\n    ]\n  }\n}',
+           lambda: "volumes:\n  - name: cache\n    hostPath:\n      path: /var/lib/jordan/cache\n",
+           lambda: "Traceback (most recent call last):\n  File \"/home/jordan/app/main.py\", line 4\nValueError: bad user alice.example@example.com",
+           lambda: "export API_KEY=\\\nsk-demo-0123456789abcdef0123456789",
+           lambda: "-----BEGIN OPENSSH PRIVATE KEY-----\nb3BlbnNzaC1rZXktdjEAAAAABG5vbmUAAAAEbm9uZQ (unterminated)",
+           lambda: ""]
+_lines = []
+while sum(map(len, _lines)) < 120_000:
+    _lines.append(_rnd.choice(_blocks)() if _rnd.random() < 0.25 else "INFO user=u%d@example.com from 10.0.%d.%d" % (_rnd.randint(0, 999), _rnd.randint(0, 255), _rnd.randint(0, 255)))
+_txt = "\n".join(_lines)
+_pieces = core.split_safe(_txt, 1500)
+(ok if len(_pieces) > 20 and "\n".join(_pieces) == _txt else bad)("safe split rejoins exactly (%d pieces)" % len(_pieces))
+_spans, _pos, _inside = core._forbidden_spans(_txt), 0, 0
+for _p in _pieces[:-1]:
+    _j = _pos + len(_p); _inside += any(s <= _j < e for s, e in _spans); _pos = _j + 1
+(ok if _inside == 0 else bad)("no cut inside a PEM key / Binds list / hostPath (%d)" % _inside)
+_nxt = [_txt[_pos2 + 1:_pos2 + 2] for _pos2 in [sum(len(p) + 1 for p in _pieces[:k + 1]) - 1 for k in range(len(_pieces) - 1)]]
+(ok if not any(c in " \t)]}," for c in _nxt) else bad)("no cut before an indented or closing line")
+_orig_split, _orig_min = core.split_safe, core.PARALLEL_MIN
+core.split_safe, core.PARALLEL_MIN = (lambda text, target: _orig_split(text, 1500)), 1
+try:
+    _a, _ia = core._sanitize_one(_txt)
+    _b, _ib = core.sanitize_info(_txt)
+finally:
+    core.split_safe, core.PARALLEL_MIN = _orig_split, _orig_min
+(ok if _ib.get("chunks", 0) > 20 and _a == _b and bool(_ia.get("flagged")) == bool(_ib.get("flagged")) else bad)(
+    "parallel washing (%s chunks) == one pass, byte for byte" % _ib.get("chunks"))
+# the engine's faster blacklist matcher == the straightforward algorithm (fake salt + fake terms; the real store is never read)
+import hmac as _hmac
+_eng = core.engine
+_salt = b"fake-salt-for-tests"
+_terms = ["alpha", "bravo charlie", "delta echo foxtrot", "Zoë Müller", "acme corp", "x9q", "straße"]
+_H = set(_hmac.new(_salt, " ".join(_eng._WORD.findall(t.casefold())).encode(), "sha256").hexdigest() for t in _terms)
+def _ref(text):
+    toks = [(m.start(), m.end(), m.group().casefold()) for m in _eng._WORD.finditer(text)]
+    spans, i = [], 0
+    while i < len(toks):
+        hit = 0
+        for n in range(min(_eng.MAX_NGRAM, len(toks) - i), 0, -1):
+            if n > 1 and "\n" in text[toks[i][1]:toks[i + n - 1][0]]:
+                continue
+            if _hmac.new(_salt, " ".join(t[2] for t in toks[i:i + n]).encode(), "sha256").hexdigest() in _H:
+                hit = n; break
+        if hit:
+            spans.append((toks[i][0], toks[i + hit - 1][1])); i += hit
+        else:
+            i += 1
+    out, pos = [], 0
+    for s0, e0 in spans:
+        out += [text[pos:s0], _eng.BLOCKED]; pos = e0
+    return ("".join(out) + text[pos:]) if spans else text, len(spans)
+_saved = _eng.load_blacklist
+_eng.load_blacklist = lambda: (_salt, _H)
+try:
+    _voc = ["alpha", "Bravo", "charlie", "delta", "ECHO", "foxtrot", "zoë", "müller", "acme", "Corp", "x9q", "STRASSE", "straße", "golf", "42", "a_b", "\n", ", ", "İstanbul"]
+    _mm = 0
+    for _ in range(1500):
+        _t = "".join(_rnd.choice(_voc) + _rnd.choice([" ", "", "\n", "\t", "."]) for _ in range(_rnd.randint(0, 50)))
+        _mm += _ref(_t) != _eng.apply_blacklist(_t)
+    (ok if _mm == 0 else bad)("engine blacklist matcher == reference algorithm on 1500 random texts (%d mismatches)" % _mm)
+finally:
+    _eng.load_blacklist = _saved
+
 print("\nRESULT:", "FAILURES" if FAILED else "all passed")
 sys.exit(1 if FAILED else 0)

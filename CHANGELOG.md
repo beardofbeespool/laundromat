@@ -2,6 +2,18 @@
 
 Versioning: semver. Every release = a commit, an annotated `vX.Y.Z` tag, and an AppImage (+ sha256) attached to the Gitea release.
 
+## 0.4.5 (speed)
+- **Big texts are washed in parallel**: over 1 MB, the text is cut at safe record boundaries (never inside a PEM key, a Docker `Binds` list, a k8s `hostPath`, an
+  indented/continued block or after a line that opens one) and washed by worker processes (`laundromat.py _chunk`, same engine, same session allow/block lists).
+  The engine's leftover check then runs once more over the whole joined output. Output is byte-for-byte identical to a single pass (tested with 165 cuts through
+  multi-line secrets). Fake 9 MB log: 11.5 s -> 2.4 s; 13 MB: 16.5 s -> 3.5 s (window and CLI). Chunks stay under 4 MB, far from the base sanitizer's 60 s timeout.
+- **Shared engine: faster blacklist matcher** (`~/.claude/pii-guard/engine.py`, backup `engine.py.bak-20261119`): same result, computed with a one-shot C HMAC,
+  incrementally built phrases, precomputed line numbers and a bounded per-phrase cache. 2.4x faster cold, 3.7x warm; parity-tested against the old algorithm with fake
+  terms (the hooks get the speed-up too).
+- **Window**: a window's wash is reused while its text and the lists are unchanged (switching windows / toggling wrap no longer re-washes); loading a file no longer
+  washes it twice; big washes log how long they took; time estimates account for the cores.
+- Tests: safe-split properties, parallel == single pass with many cuts, blacklist matcher == reference algorithm.
+
 ## 0.4.4
 - **Save dialogs open where the original file is.** `notes.clean.log` starts in the folder `notes.log` came from (also inside dropped folders); otherwise the folder of
   the last dropped/picked item, then the last folder used, then Downloads.

@@ -15,7 +15,8 @@ If the engine suspects a leftover, the output is still shown (redacted) with a F
 
 ## CLI
 The AppImage is also the CLI: `./Laundromat-X.Y.Z-x86_64.AppImage wash FILE` (or `strip`, `blacklist`, `check`) runs the command instead of opening the window.
-Big files: the window takes up to 64 MB (about 1.5 s of washing per MB, with a spinner); the CLI has no practical limit and prints progress for files over 1 MB.
+Big files: texts over 1 MB are cut at safe record boundaries and washed in parallel (up to 16 cores; a 9 MB log takes ~2.5 s instead of ~15 s), with output
+identical to a single pass. The window takes up to 64 MB; the CLI has no practical limit and prints progress for files over 1 MB.
 From the repo, the same commands are `python3 -I laundromat.py ...`:
     some-command | python3 -I laundromat.py wash          # stdin -> stdout filter (exit 3 if withheld)
     python3 -I laundromat.py wash FILE... [-r] [-o DIR]   # writes NAME.clean.EXT, never in place, never overwrites without --force

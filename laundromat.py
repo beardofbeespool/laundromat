@@ -61,7 +61,9 @@ def cmd_wash(a):
             with open(f, "rb") as fh:
                 data = fh.read()
             if len(data) > 1_000_000:
-                print("washing  %s (%.1f MB, about %d s) ..." % (f, len(data) / 1e6, max(2, round(len(data) / 1e6 * 1.6))), file=sys.stderr, flush=True)
+                cores = max(1, min(16, (os.cpu_count() or 2) - 1))
+                print("washing  %s (%.1f MB, about %d s on %d cores) ..." % (f, len(data) / 1e6, max(1, round(len(data) / 1e6 * 1.2 / cores + 0.5)), cores),
+                      file=sys.stderr, flush=True)
             kind, out, info = core.wash_bytes(data)
             if info.get("withheld"):
                 print("WITHHELD %s (%s)" % (f, info.get("why")), file=sys.stderr)
@@ -292,8 +294,14 @@ def main(argv):
     b.add_argument("action", choices=["add-stdin", "add", "check", "remove", "count"])
     b.add_argument("terms", nargs="*")
     sub.add_parser("check")
+    sub.add_parser("_chunk")   # internal: a parallel wash worker (JSON in on stdin, JSON out); see core._parallel_info
     a = ap.parse_args(argv)
     try:
+        if a.cmd == "_chunk":
+            import json
+            res = core.wash_chunk_payload(json.loads(sys.stdin.buffer.read().decode("utf-8")))
+            sys.stdout.buffer.write(json.dumps(res).encode("utf-8"))
+            return 0
         if a.cmd == "wash":
             return cmd_wash(a)
         if a.cmd == "strip":

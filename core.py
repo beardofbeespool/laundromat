@@ -9,6 +9,7 @@
 import difflib
 import hashlib
 import io
+import json
 import math
 import os
 import re
@@ -60,7 +61,19 @@ def apply_session_block(text):
 
 
 def sanitize_info(text, strict=None):
-    """-> (washed_text, info).
+    """-> (washed_text, info). Big texts are washed in parallel chunks (see _parallel_info); the result is the same as one pass."""
+    if strict is None:
+        strict = STRICT
+    if len(text) >= PARALLEL_MIN and engine is not None and os.environ.get("LAUNDROMAT_NO_PARALLEL") != "1":
+        try:
+            return _parallel_info(text, strict)
+        except _NoParallel:
+            pass
+    return _sanitize_one(text, strict)
+
+
+def _sanitize_one(text, strict=None):
+    """-> (washed_text, info), one engine pass.
     info['withheld']: nothing usable (engine error, or strict mode with a suspected leftover); text is a marker.
     info['flagged']:  best effort. The text IS redacted but the engine suspects something remained (info['why']): show it WITH a warning."""
     if strict is None:
@@ -85,6 +98,140 @@ def sanitize_info(text, strict=None):
         info.update(withheld=False, flagged=True)  # best effort: usable text plus a warning
     out = apply_extras(out, list(getattr(engine, "SESSION_ALLOW", [])))
     return apply_session_block(out), info  # block wins over allow
+
+
+# ---- parallel washing of big texts ------------------------------------------------------------------------------------------
+# The engine costs ~1 s per MB on one core. Big texts are cut into chunks at SAFE record boundaries and washed by worker processes
+# (`laundromat.py _chunk`, same engine, same session allow/block lists), then joined. A cut is never placed inside anything a rule can
+# match across lines (the engine's own multi-line patterns: PEM keys, Docker "Binds" lists, k8s hostPath) nor where the next line looks
+# like a continuation (indented, closing bracket) or the previous line opens one (ends with : [ { ( , \\ = | >). After joining, the
+# engine's leftover check runs once more over the WHOLE output.
+PARALLEL_MIN = 1_000_000
+_CHUNK_MIN = 400_000
+_CHUNK_MAX = 4_000_000   # the base sanitizer has a 60 s timeout per call; keep every chunk far below it
+_OPENERS = tuple(":[{(,\\=|>")
+
+
+class _NoParallel(Exception):
+    pass
+
+
+def _forbidden_spans(text):
+    spans = []
+    for name in ("_PEM", "_DOCKER_BINDS", "_K8S_HOSTPATH"):
+        rx = getattr(engine, name, None)
+        if rx is not None:
+            spans += [(m.start(), m.end()) for m in rx.finditer(text)]
+    # an unterminated PEM block: nothing after its BEGIN may be cut
+    for m in re.finditer(r"-----BEGIN [A-Z ]*PRIVATE KEY-----", text):
+        if not any(s <= m.start() < e for s, e in spans):
+            spans.append((m.start(), len(text)))
+    return sorted(spans)
+
+
+def _safe_cut(text, j, spans):
+    """Is the newline at index j a safe place to cut?"""
+    if any(s <= j < e for s, e in spans):
+        return False
+    prev_start = text.rfind("\n", 0, j) + 1
+    prev = text[prev_start:j].rstrip()
+    nxt = text[j + 1:j + 2]
+    if not nxt or nxt in " \t)]},\n":
+        return not prev and nxt == "\n"    # a blank line followed by another blank line is fine; indented/closing lines are not
+    if prev and (prev.endswith(_OPENERS) or prev.startswith("-----BEGIN")):
+        return False
+    return True
+
+
+def split_safe(text, target):
+    """Cut text at safe newlines into pieces of about `target` chars. "\\n".join(pieces) == text."""
+    spans = _forbidden_spans(text)
+    pieces, pos, n = [], 0, len(text)
+    while n - pos > target * 1.5:
+        j = text.find("\n", pos + target)
+        cut = -1
+        while j != -1 and j < n - 1:
+            if _safe_cut(text, j, spans):
+                cut = j
+                break
+            j = text.find("\n", j + 1)
+        if cut < 0:
+            break
+        pieces.append(text[pos:cut])
+        pos = cut + 1
+    pieces.append(text[pos:])
+    return pieces
+
+
+def _worker_cmd():
+    return [sys.executable, "-I", os.path.join(HERE, "laundromat.py"), "_chunk"]
+
+
+def wash_chunk_payload(p):
+    """Runs INSIDE a worker: wash one chunk with the parent's session lists. -> dict for JSON."""
+    allow = [str(a) for a in p.get("allow", [])]
+    if engine is not None and hasattr(engine, "SESSION_ALLOW"):
+        engine.SESSION_ALLOW[:] = allow
+    SESSION_BLOCK[:] = [str(b) for b in p.get("block", [])]
+    out, info = _sanitize_one(p["text"], bool(p.get("strict")))
+    return {"text": out, "info": info}
+
+
+def _parallel_info(text, strict):
+    import concurrent.futures
+    import subprocess
+    ncpu = os.cpu_count() or 2
+    workers = max(2, min(16, ncpu - 1))
+    target = min(_CHUNK_MAX, max(_CHUNK_MIN, -(-len(text) // workers)))
+    pieces = split_safe(text.replace("\x00", ""), target)
+    if len(pieces) < 2:
+        raise _NoParallel()
+    allow = sorted(getattr(engine, "SESSION_ALLOW", []), key=len, reverse=True)
+    payload = {"allow": allow, "block": list(SESSION_BLOCK), "strict": bool(strict)}
+
+    def run(piece):
+        data = json.dumps(dict(payload, text=piece)).encode("utf-8")
+        try:
+            pr = subprocess.run(_worker_cmd(), input=data, capture_output=True, timeout=600)
+        except (OSError, subprocess.SubprocessError):
+            raise _NoParallel()
+        if pr.returncode != 0:
+            raise WashError("Engine error in a parallel worker; nothing was returned.")
+        return json.loads(pr.stdout.decode("utf-8"))
+
+    with concurrent.futures.ThreadPoolExecutor(max_workers=min(workers, len(pieces))) as ex:
+        res = list(ex.map(run, pieces))
+    info = {"withheld": False, "flagged": False, "why": "", "chunks": len(pieces)}
+    whys = []
+    for r in res:
+        ci = r["info"]
+        for k, v in ci.items():
+            if k.endswith("_hits") and isinstance(v, int):
+                info[k] = info.get(k, 0) + v
+        if ci.get("withheld"):  # a marker instead of text: never hand out a partial result
+            return r["text"], dict(info, withheld=True, why=ci.get("why") or "withheld")
+        if ci.get("flagged") and ci.get("why") and ci["why"] not in whys:
+            whys.append(ci["why"])
+    out = "\n".join(r["text"] for r in res)
+    # the engine's leftover check once more over the whole output (allowed terms masked, exactly as the engine does)
+    chk = out
+    for i, a in enumerate(allow):
+        chk = chk.replace(a, "ZZALLOW%dZZ" % i)
+    try:
+        with ENGINE_LOCK:
+            found = engine.residual_findings(chk) if hasattr(engine, "residual_findings") else []
+    except Exception:
+        raise WashError("Engine error; nothing was returned.")
+    if found:
+        w = "possible PII remained (" + ", ".join(found) + ")"
+        if w not in whys:
+            whys.append(w)
+    if whys:
+        if strict:
+            marker = engine.withheld(whys[0]) if hasattr(engine, "withheld") else "[output withheld: %s]\n" % whys[0]
+            return marker, dict(info, withheld=True, why="; ".join(whys))
+        info.update(flagged=True, why="; ".join(whys))
+    return out, info
 
 
 def wash_text(text):
