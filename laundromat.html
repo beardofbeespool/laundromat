@@ -593,21 +593,30 @@ let timer=null,seq=0,lastOut="";
 function markSuspects(html,why){
   const rules=[["email",/[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+/g],["IP address",/\b\d{1,3}(?:\.\d{1,3}){3}\b/g],["MAC address",/\b(?:[0-9A-Fa-f]{2}[:-]){5}[0-9A-Fa-f]{2}\b/g],["UUID",/\b[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}\b/g]];
   rules.forEach(([k,rx])=>{if(why.includes(k))html=html.replace(rx,m=>'<span class="sus">'+m+'</span>')});return html}
+/* Big files (68k lines / 9 MB ~ 15 s in the engine): one wash at a time, a longer pause after typing, a spinner, and copy/download refuse
+   to hand out output that is older than the text (isWashing). */
+let inflight=false,again=false,timerPending=false;
+function isWashing(){return timerPending||inflight}
 function preview(now){
-  clearTimeout(timer);
-  timer=setTimeout(async()=>{
-    const my=++seq,t=$("ta").value;
-    if(!t.trim()){$("live").textContent="";$("livestat").textContent="";wins[cur].flag="";setFlagBar({},0);renderWins();lastOut="";last={red:0,sec:0,bl:0,lines:0,chars:0,withheld:false,flagged:false,why:""};renderStats();return}
-    try{const r=forceFlag(await api("/api/preview",{text:t}));if(my!==seq)return;
-      lastOut=r.text;last={red:r.redactions,sec:r.secret_hits,bl:r.blacklist_hits,lines:t.split("\n").length,chars:t.length,withheld:r.withheld,flagged:r.flagged,why:r.why};
-      const marked=r.flagged?markSuspects(esc(r.text),r.why):esc(r.text);
-      $("live").innerHTML=wrapOn()?ph(marked).split("\n").map(l=>'<div class="ln">'+l+"</div>").join(""):ph(marked);fitLines();
-      wins[cur].flag=r.flagged?r.why:(r.withheld?"withheld: "+r.why:"");
-      setFlagBar(r,(marked.match(/class="sus"/g)||[]).length);renderWins();
-      $("livestat").textContent=r.withheld?"· WITHHELD: "+r.why:(r.flagged?"· ⚠ FLAGGED":"· "+r.redactions+" redactions");
-      pushSpark(r.redactions);renderStats();
-    }catch(e){if(my===seq){last.withheld=true;$("live").textContent="engine error: "+e.message+" (output blocked)";renderStats()}}
-  },now?0:250);
+  clearTimeout(timer);timerPending=true;++seq;const n=$("ta").value.length;
+  timer=setTimeout(()=>{timerPending=false;washNow()},now?0:(n>1e6?1500:n>2e5?600:250));
+}
+async function washNow(){
+  if(inflight){again=true;return}
+  inflight=true;const n=$("ta").value.length,done=n>1e6?busy("washing "+fmtBytes(n)+" ("+$("ta").value.split("\n").length+" lines), about "+Math.max(2,Math.round(n/1e6*1.6))+" s ..."):null;
+  try{
+    const my=seq,t=$("ta").value;
+      if(!t.trim()){$("live").textContent="";$("livestat").textContent="";wins[cur].flag="";setFlagBar({},0);renderWins();lastOut="";last={red:0,sec:0,bl:0,lines:0,chars:0,withheld:false,flagged:false,why:""};renderStats();return}
+      try{const r=forceFlag(await api("/api/preview",{text:t}));if(my!==seq)return;
+        lastOut=r.text;last={red:r.redactions,sec:r.secret_hits,bl:r.blacklist_hits,lines:t.split("\n").length,chars:t.length,withheld:r.withheld,flagged:r.flagged,why:r.why};
+        const marked=r.flagged?markSuspects(esc(r.text),r.why):esc(r.text);
+        $("live").innerHTML=wrapOn()?ph(marked).split("\n").map(l=>'<div class="ln">'+l+"</div>").join(""):ph(marked);fitLines();
+        wins[cur].flag=r.flagged?r.why:(r.withheld?"withheld: "+r.why:"");
+        setFlagBar(r,(marked.match(/class="sus"/g)||[]).length);renderWins();
+        $("livestat").textContent=r.withheld?"· WITHHELD: "+r.why:(r.flagged?"· ⚠ FLAGGED":"· "+r.redactions+" redactions");
+        pushSpark(r.redactions);renderStats();
+      }catch(e){if(my===seq){last.withheld=true;$("live").textContent="engine error: "+e.message+" (output blocked)";renderStats()}}
+  }finally{inflight=false;if(done)done();if(again){again=false;washNow()}}
 }
 $("ta").addEventListener("input",()=>{saveCur();preview(false)});
 
@@ -668,9 +677,9 @@ $("termdlg").addEventListener("close",async()=>{if($("termdlg").returnValue!=="o
 /* ---------- output actions ---------- */
 function download(name,blob){const a=document.createElement("a");a.href=URL.createObjectURL(blob);a.download=name;document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},500)}
 function cleanName(n){const i=n.lastIndexOf(".");return i>0?n.slice(0,i)+".clean"+n.slice(i):n+".clean.txt"}
-async function actCopy(){if(last.withheld){log("nothing to copy: the engine returned no usable output ("+last.why+")","e");return}
+async function actCopy(){if(isWashing()){log("still washing the latest text; copy again when the spinner is gone","w");return}if(last.withheld){log("nothing to copy: the engine returned no usable output ("+last.why+")","e");return}
   try{await navigator.clipboard.writeText(lastOut);if(last.flagged)log("copied "+lastOut.length+" chars, FLAGGED: "+last.why+" - review it","w");else log("copied "+lastOut.length+" chars of clean text","g")}catch(e){log("clipboard blocked by browser","e")}}
-function actDownload(){if(last.withheld){log("nothing to download: the engine returned no usable output ("+last.why+")","e");return}if(!lastOut){log("nothing to download","w");return}
+function actDownload(){if(isWashing()){log("still washing the latest text; download again when the spinner is gone","w");return}if(last.withheld){log("nothing to download: the engine returned no usable output ("+last.why+")","e");return}if(!lastOut){log("nothing to download","w");return}
   const n=wins[cur].name,nm=cleanName(n.includes(".")?n:n+".txt");download(nm,new Blob([lastOut],{type:"text/plain"}));log("downloaded "+nm+(last.flagged?" (FLAGGED: "+last.why+" - review it)":""),last.flagged?"w":"g")}
 $("b-copy").onclick=actCopy;$("b-dl").onclick=actDownload;
 $("b-clear").onclick=()=>{$("ta").value="";saveCur();preview(true);log("window cleared")};
@@ -702,7 +711,7 @@ function handleFiles(list,forced){
   for(const f of list){
     if(f.type.startsWith("image/")){imgs.push(f)}
     else if(/\.zip$/i.test(f.name)||/zip/.test(f.type)){zips.push(f)}
-    else if(f.size>8e6){f.slice(0,4096).arrayBuffer().then(b=>{const bin=new Uint8Array(b).includes(0);log(f.name+(bin?": not a photo or a text file (unsupported type), skipped. Photos and .zip archives of photos are supported.":": too big for the text view (8 MB); use `laundromat wash` on the CLI"),"w")})}
+    else if(f.size>64e6){f.slice(0,4096).arrayBuffer().then(b=>{const bin=new Uint8Array(b).includes(0);log(f.name+(bin?": not a photo or a text file (unsupported type), skipped. Photos and .zip archives of photos are supported.":": too big for the window (64 MB); use the CLI: Laundromat.AppImage wash FILE (writes FILE.clean next to it)"),"w")})}
     else{const r=new FileReader();r.onload=()=>{const t=String(r.result);
         if(t.includes("\u0000")||t.includes("�")&&t.split("�").length>20){log(f.name+": not a text file, skipped","w");return}
         if(wins.length===1&&!wins[0].text&&wins[0].name==="scratch"){wins[0]={name:f.name,text:t};cur=0;$("ta").value=t;renderWins();preview(true)}else newWin(f.name,t);

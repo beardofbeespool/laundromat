@@ -60,6 +60,8 @@ def cmd_wash(a):
         try:
             with open(f, "rb") as fh:
                 data = fh.read()
+            if len(data) > 1_000_000:
+                print("washing  %s (%.1f MB, about %d s) ..." % (f, len(data) / 1e6, max(2, round(len(data) / 1e6 * 1.6))), file=sys.stderr, flush=True)
             kind, out, info = core.wash_bytes(data)
             if info.get("withheld"):
                 print("WITHHELD %s (%s)" % (f, info.get("why")), file=sys.stderr)

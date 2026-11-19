@@ -2,6 +2,14 @@
 
 Versioning: semver. Every release = a commit, an annotated `vX.Y.Z` tag, and an AppImage (+ sha256) attached to the Gitea release.
 
+## 0.4.4
+- **Save dialogs open where the original file is.** `notes.clean.log` starts in the folder `notes.log` came from (also inside dropped folders); otherwise the folder of
+  the last dropped/picked item, then the last folder used, then Downloads.
+- **Big files**: the window's limit goes from 8 MB to 64 MB. Big texts are washed one at a time with a console spinner and an estimate (about 1.5 s per MB), wait longer after
+  typing before re-washing, and copy/download refuse to hand out output older than the text. CLI file limit lifted (2 GB) with a progress line for files over 1 MB.
+- **The AppImage is the CLI too**: `Laundromat.AppImage wash FILE` (strip, blacklist, check, --help) runs the command instead of opening the window.
+- Self-test: 2.5 MB / 20k-line file through the window, copy refused while washing, save-folder lookup, and the AppImage's `check` + `wash` in the build gate.
+
 ## 0.4.3
 - **Removed the web server** (`laundromat.py serve`, its HTTP handler, password/token/Host checks, and the page's HTTP fallback). Laundromat now never listens on a port:
   the AppImage window (QWebChannel bridge) is the only UI, and the CLI (`wash`, `strip`, `blacklist`, `check`) stays.

@@ -7,4 +7,10 @@ export LD_LIBRARY_PATH="$HERE/usr/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
 export TESSDATA_PREFIX="$HERE/usr/share/tessdata"
 export QTWEBENGINE_LOCALES_PATH="$HERE/usr/python/lib/python3.13/site-packages/PyQt6/Qt6/translations/qtwebengine_locales"
 export QTWEBENGINE_DISABLE_SANDBOX=1   # no setuid chrome-sandbox in an AppImage; the window only shows its own page and blocks all network
+# CLI: `Laundromat.AppImage wash|strip|blacklist|check ...` runs the command-line tool instead of opening the window
+case "${1:-}" in
+  wash|strip|blacklist|check|-h|--help|help)
+    [ "${1:-}" = help ] && set -- --help
+    exec "$HERE/usr/python/bin/python3" -I "$HERE/usr/share/laundromat/laundromat.py" "$@" ;;
+esac
 exec "$HERE/usr/python/bin/python3" -I "$HERE/usr/share/laundromat/app.py" "$@"

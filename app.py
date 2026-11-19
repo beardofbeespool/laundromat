@@ -86,10 +86,48 @@ def run_on_gui(fn, timeout=3600):
     return box.get("r")
 
 
+SOURCE_DIRS = {}           # original file name stem (lower case) -> the folder it came from; every file the user dropped or picked
+SOURCE_ROOTS = []          # dropped/picked FOLDERS, newest first (their files are found by a bounded walk)
+
+
+def _stem(name):
+    return os.path.splitext(os.path.basename(name))[0].lower()
+
+
 def _record_sources(paths):
     ps = [p for p in paths if p]
     if ps:
         SOURCE_PATHS[:] = ps
+    for p in ps:
+        if os.path.isfile(p):
+            SOURCE_DIRS[_stem(p)] = os.path.dirname(p)
+        elif os.path.isdir(p):
+            if p in SOURCE_ROOTS:
+                SOURCE_ROOTS.remove(p)
+            SOURCE_ROOTS.insert(0, p)
+            del SOURCE_ROOTS[10:]
+
+
+def save_start_dir(download_name):
+    """Where the save dialog opens: the folder of the ORIGINAL file this download was made from (photo.clean.jpg <- photo.png), else the
+    folder of the last thing dropped/picked, else the last folder used, else Downloads."""
+    m = re.match(r"^(.*?)\.clean(\.[^./]*)?$", os.path.basename(download_name), re.I)
+    stem = (m.group(1) if m else os.path.splitext(os.path.basename(download_name))[0]).lower()
+    if stem in SOURCE_DIRS and os.path.isdir(SOURCE_DIRS[stem]):
+        return SOURCE_DIRS[stem]
+    seen = 0
+    for root in SOURCE_ROOTS:
+        for d, dirs, files in os.walk(root):
+            for f in files:
+                seen += 1
+                if _stem(f) == stem:
+                    return d
+            if seen > 20000:
+                break
+    if SOURCE_PATHS:
+        p = SOURCE_PATHS[0]
+        return p if os.path.isdir(p) else os.path.dirname(p)
+    return LAST_DIR[0]
 
 
 def choose_folder_dialog(start):
@@ -343,7 +381,7 @@ def main():
         else:
             # Qt's own (non-native) dialog, themed like the page and always above the app window. The system portal dialog used before
             # could open BEHIND the app window, so saving looked like it did nothing.
-            dlg = qt_theme.styled_filedialog(view, "save cleaned file", BATCH["dir"] or LAST_DIR[0] or QStandardPaths.writableLocation(
+            dlg = qt_theme.styled_filedialog(view, "save cleaned file", BATCH["dir"] or save_start_dir(name) or QStandardPaths.writableLocation(
                 QStandardPaths.StandardLocation.DownloadLocation), "save")
             dlg.selectFile(name)
             qt_theme.show_front(dlg)
@@ -762,10 +800,41 @@ def main():
                                   "(%d lines, max line offset %.1fpx, mirror vs textarea %.1fpx, sync scroll %s)" % (d["lines"], d["diff"], d["mirror"], "ok" if synced else "OFF"))
                             state["good"] = state["good"] and good
                             page.runJavaScript("document.dispatchEvent(new KeyboardEvent('keydown',{key:'w',altKey:true,bubbles:true,cancelable:true}));0")
-                            QTimer.singleShot(800, next_stage)
+                            QTimer.singleShot(800, big_check)
+
                         page.runJavaScript("document.getElementById('ta').scrollTop=40;0")
                         QTimer.singleShot(500, lambda: page.runJavaScript(js2, got2))
                     QTimer.singleShot(1500, lambda: page.runJavaScript(probe, lambda raw: scrolled(json.loads(raw))))
+                def big_check():
+                    """A 3 MB / 20k-line file (the 8 MB limit is gone): washed once with a spinner; copy/download refuse stale output while it runs."""
+                    page.runJavaScript("(function(){var L=[];for(var i=0;i<20000;i++)L.push('2026-11-17 INFO req '+i+' user=u'+i+'@example.com from 203.0.113.'+(i%250)+' padding padding padding padding padding padding padding');"
+                                       "var t=L.join('\\n');newWin('big.log',t);window.__bigGuard=isWashing();actCopy();return t.length})()",
+                                       lambda n: QTimer.singleShot(1000, lambda: poll_big(n, 0)))
+
+                def poll_big(n, tries):
+                    js = ("JSON.stringify({w:isWashing(),guard:window.__bigGuard,lines:(lastOut.match(/\\n/g)||[]).length+1,leak:lastOut.indexOf('@example.com')>=0,"
+                          "warned:document.getElementById('console').innerText.indexOf('still washing')>=0})")
+
+                    def got(raw):
+                        d = json.loads(raw)
+                        if d["w"] and tries < 40:
+                            QTimer.singleShot(1000, lambda: poll_big(n, tries + 1))
+                            return
+                        good = not d["w"] and d["lines"] == 20000 and not d["leak"] and d["guard"] and d["warned"]
+                        print("big file (%.1f MB, 20000 lines) washed in the window:" % (n / 1e6), "yes" if good else "NO",
+                              "| copy refused while washing:", d["warned"], "| %d lines out" % d["lines"])
+                        state["good"] = state["good"] and good
+                        tmp = os.path.join(os.environ.get("HOME", "/tmp"), "srcs")
+                        os.makedirs(os.path.join(tmp, "tree", "sub"), exist_ok=True)
+                        for fn in (os.path.join(tmp, "notes.log"), os.path.join(tmp, "tree", "sub", "IMG_9.png")):
+                            open(fn, "w").close()
+                        _record_sources([os.path.join(tmp, "notes.log")])
+                        _record_sources([os.path.join(tmp, "tree")])
+                        sd_ok = save_start_dir("notes.clean.log") == tmp and save_start_dir("IMG_9.clean.jpg") == os.path.join(tmp, "tree", "sub")
+                        print("save dialog starts in the original file's folder:", "yes" if sd_ok else "NO")
+                        state["good"] = state["good"] and sd_ok
+                        next_stage()
+                    page.runJavaScript(js, got)
                 page.runJavaScript("setTheme('navy');0")
                 QTimer.singleShot(1200, check_theme)
             QTimer.singleShot(1800, lambda: page.runJavaScript(measure, cb2))

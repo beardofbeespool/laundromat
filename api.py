@@ -10,7 +10,7 @@ import threading
 import core
 import strip
 
-VERSION = "0.4.3"
+VERSION = "0.4.4"
 IMG = {}
 IMG_LOCK = threading.Lock()
 
@@ -41,7 +41,7 @@ def handle(route, p):
     if route == "/api/preview":
         raw = str(p.get("text", ""))
         if len(raw) > core.MAX_TEXT_BYTES:
-            raise core.UserError("Too large for the live view; use `laundromat wash FILE`.")
+            raise core.UserError("Too large for the window (64 MB); use the CLI: Laundromat.AppImage wash FILE.")
         out, info = core.sanitize_info(raw)
         return {"text": out, "withheld": bool(info.get("withheld")), "flagged": bool(info.get("flagged")), "why": info.get("why", ""),
                 "redactions": core.redactions(raw, out), "secret_hits": info.get("secret_hits", 0),

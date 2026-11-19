@@ -31,7 +31,8 @@ except Exception:
 from extra_rules import apply_extras  # noqa: E402
 
 MAX_PIXELS = 60_000_000
-MAX_TEXT_BYTES = 8_000_000
+MAX_TEXT_BYTES = 64_000_000          # the window's live view (about 1.5 s of engine time per MB)
+MAX_CLI_TEXT_BYTES = 2_000_000_000   # `laundromat wash FILE`: no practical limit
 PH_RE = re.compile(r"<[A-Z0-9_]+>")
 ENGINE_LOCK = threading.Lock()
 SESSION_BLOCK = []  # memory only; never written anywhere
@@ -663,7 +664,7 @@ def wash_image(data):
 
 # --------------------------------------------------------------------------- files (CLI)
 def looks_like_text(data):
-    if len(data) > MAX_TEXT_BYTES or b"\x00" in data:
+    if len(data) > MAX_CLI_TEXT_BYTES or b"\x00" in data:
         return None
     try:
         return data.decode("utf-8")
