@@ -319,5 +319,32 @@ try:
 finally:
     _eng.load_blacklist = _saved
 
+# ---- selection redactions with a chosen mask, and "redact nothing" (0.4.6)
+core.block_reset()
+(ok if core.norm_label("street name") == "STREET_NAME" and core.norm_label("9lives") == "X_9LIVES" and core.norm_label("") == "" else bad)("labels are normalised to <LIKE_THIS>")
+core.block_add("Jordan Rivera", "name"); core.block_add("example.org", "domain"); core.block_add("hunter2", "")
+_t = "Name: Jordan Rivera, mail jordan@example.org, pw hunter2, jordan rivera again"
+_m, _mi = core.sanitize_info(_t, manual=True)
+(ok if _m == "Name: <NAME>, mail jordan@<DOMAIN>, pw <BLOCKED>, <NAME> again" and _mi.get("manual") else bad)("redact nothing: only the user's selections apply (%r)" % _m)
+_a, _ = core.sanitize_info(_t)
+(ok if "<NAME>" in _a and "Jordan Rivera" not in _a and "jordan@" not in _a else bad)("auto mode: the engine runs AND the labelled selections apply")
+(ok if [x["label"] for x in core.block_list()] == ["NAME", "DOMAIN", "BLOCKED"] else bad)("the redaction list reports each label")
+core.block_add("Jordan Rivera", "person")
+(ok if core.sanitize_info("Jordan Rivera", manual=True)[0] == "<PERSON>" else bad)("re-redacting a term changes its label")
+core.block_remove("example.org")
+(ok if core.sanitize_info("x example.org", manual=True)[0] == "x example.org" and len(core.block_list()) == 2 else bad)("removing one redaction")
+_orig_split, _orig_min = core.split_safe, core.PARALLEL_MIN
+core.split_safe, core.PARALLEL_MIN = (lambda text, target: _orig_split(text, 200)), 1
+try:
+    _big = "\n".join("line %d Jordan Rivera says hi" % i for i in range(400))
+    _pb, _pi = core.sanitize_info(_big)
+finally:
+    core.split_safe, core.PARALLEL_MIN = _orig_split, _orig_min
+(ok if _pi.get("chunks", 0) > 3 and _pb.count("<PERSON>") == 400 else bad)("labels reach the parallel workers (%s chunks)" % _pi.get("chunks"))
+_big_m, _ = core.sanitize_info(_big + "\n" * 2_000_000, manual=True)
+(ok if _big_m.count("<PERSON>") == 400 else bad)("redact nothing never runs the engine, even for big texts")
+core.block_reset()
+(ok if not core.block_list() else bad)("reset clears the selections and their labels")
+
 print("\nRESULT:", "FAILURES" if FAILED else "all passed")
 sys.exit(1 if FAILED else 0)

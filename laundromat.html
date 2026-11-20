@@ -65,6 +65,10 @@ body::after{content:"";position:fixed;inset:0;pointer-events:none;background:rep
 .ph{background:var(--ph-bg);color:var(--ph-fg);border-radius:3px;padding:0 2px;text-shadow:none}
 .blk{background:var(--blk-bg);color:#fff;border-radius:3px;padding:0 2px;text-shadow:none}
 #flagbar{display:none;margin:0 0 14px;padding:7px 12px;background:#b02a37;color:#fff;font-weight:700;border-radius:6px;text-shadow:none;line-height:1.35}
+#flagbar.manual{background:var(--g4);color:var(--sel-fg)}   /* redact nothing: a caution, not the red 'PII may remain' alarm */
+.panel.p-clean.manual{--bc:var(--g4)}
+#livestat.man{color:var(--g4);font-weight:700}
+.wman{color:var(--g4);margin-left:4px}.item.sel .wman{color:inherit}
 .panel.p-clean.flagged{--bc:#ff4d4d;animation:flagpulse 1.4s ease-in-out infinite}
 @keyframes flagpulse{0%,100%{box-shadow:0 0 0 1px #ff4d4d,0 0 6px rgba(255,77,77,.35)}50%{box-shadow:0 0 0 2px #ff4d4d,0 0 20px rgba(255,77,77,.85)}}
 @media (prefers-reduced-motion:reduce){.panel.p-clean.flagged{animation:none;box-shadow:0 0 0 2px #ff4d4d}}
@@ -208,6 +212,12 @@ button:focus-visible,select:focus-visible,input:focus-visible,textarea:focus-vis
 .fld{display:flex;align-items:center;gap:8px;margin:3px 0}
 input[type=color]{width:46px;height:26px;padding:0;border:1px solid var(--acc);background:none;border-radius:4px;cursor:pointer}
 .note{color:var(--dim);font-size:12px}
+.dlg input[type=text]{background:transparent;color:var(--fg);border:1px solid color-mix(in srgb,var(--dim) 70%,transparent);border-radius:min(var(--r),6px);font:inherit;padding:1px 6px;outline:none;width:16ch}
+.dlg input[type=text]:focus{border-color:var(--acc)}
+.redsel{white-space:pre-wrap;overflow-wrap:anywhere;max-height:6.5em;overflow:auto;margin-bottom:6px;color:var(--acc)}
+.ph:empty,.blk:empty{display:none}
+.redopts{grid-template-columns:repeat(auto-fill,minmax(190px,1fr))}.redother{margin-top:4px}
+#redlist .item span:first-child{overflow:hidden;text-overflow:ellipsis}
 </style>
 </head>
 <body>
@@ -237,6 +247,7 @@ input[type=color]{width:46px;height:26px;padding:0;border:1px solid var(--acc);b
         <div id="vsplit" title="drag to resize · double-click to reset"></div>
         <section class="panel p-clean">
           <div class="t"><i>┤</i><sup>2</sup><span class="hk">c</span>lean <span id="livestat" style="color:var(--dim)"></span><i>├</i></div>
+          <div class="t r"><i>┤</i><label title="this window: nothing is redacted automatically, only what you redact by selection (alt+k). alt+t toggles"><input type="checkbox" id="manual">redac<span class="hk">t</span> nothing</label><i>├</i></div>
           <div id="live"></div>
         </section>
       </div>
@@ -261,7 +272,7 @@ input[type=color]{width:46px;height:26px;padding:0;border:1px solid var(--acc);b
           <button class="act" id="b-bl"><span class="hk">b</span>blacklist selection</button>
           <button class="act" id="b-terms"><span class="hk">e</span>add terms…</button>
           <button class="act" id="b-allow"><span class="hk">a</span>allow (session)</button>
-          <button class="act" id="b-block"><span class="hk">k</span>block (session)</button>
+          <button class="act" id="b-block"><span class="hk">k</span>redact selection as…</button>
           <button class="act" id="b-reset"><span class="hk">r</span>reset session lists</button>
           <hr>
           <button class="act" id="b-copy"><span class="hk">y</span>copy clean text</button>
@@ -402,6 +413,46 @@ input[type=color]{width:46px;height:26px;padding:0;border:1px solid var(--acc);b
       <button class="act" id="sp-open" hidden><span class="hk">o</span>open folder</button>
       <button class="act pri" id="sp-done" hidden><span class="hk">d</span>done</button>
       <span class="hint">esc can't abandon a batch half-way: use stop</span>
+    </div>
+  </div>
+</section></dialog>
+
+<dialog class="lm" id="reddlg" data-enter style="--dw:720px"><section class="dlg panel p-b0">
+  <div class="t"><i>┤</i>redact selection<i>├</i></div>
+  <div class="dlgwrap">
+    <div class="dlgbody">
+      <section class="panel pb p-dirty">
+        <div class="t"><i>┤</i>selected<i>├</i></div>
+        <div id="redsel" class="redsel"></div>
+        <div class="note">every occurrence (whole word, any case), in every window, until you reset the session lists. memory only: never saved.</div>
+      </section>
+      <section class="panel pb p-act">
+        <div class="t"><i>┤</i>replace with<i>├</i></div>
+        <div class="cats redopts">
+          <label class="opt"><input type="radio" name="redl" value="NAME"><span class="hk">n</span>ame <span class="ph">&lt;NAME&gt;</span></label>
+          <label class="opt"><input type="radio" name="redl" value="USER"><span class="hk">u</span>ser <span class="ph">&lt;USER&gt;</span></label>
+          <label class="opt"><input type="radio" name="redl" value="EMAIL"><span class="hk">e</span>mail <span class="ph">&lt;EMAIL&gt;</span></label>
+          <label class="opt"><input type="radio" name="redl" value="PHONE"><span class="hk">p</span>hone <span class="ph">&lt;PHONE&gt;</span></label>
+          <label class="opt"><input type="radio" name="redl" value="ADDRESS"><span class="hk">a</span>ddress <span class="ph">&lt;ADDRESS&gt;</span></label>
+          <label class="opt"><input type="radio" name="redl" value="DOMAIN"><span class="hk">d</span>omain <span class="ph">&lt;DOMAIN&gt;</span></label>
+          <label class="opt"><input type="radio" name="redl" value="HOST"><span class="hk">h</span>ost <span class="ph">&lt;HOST&gt;</span></label>
+          <label class="opt"><input type="radio" name="redl" value="IP"><span class="hk">i</span>p <span class="ph">&lt;IP&gt;</span></label>
+          <label class="opt"><input type="radio" name="redl" value="ORG"><span class="hk">o</span>rg <span class="ph">&lt;ORG&gt;</span></label>
+          <label class="opt"><input type="radio" name="redl" value="ID">id <span class="ph">&lt;ID&gt;</span></label>
+          <label class="opt"><input type="radio" name="redl" value="SECRET"><span class="hk">s</span>ecret <span class="ph">&lt;SECRET&gt;</span></label>
+          <label class="opt"><input type="radio" name="redl" value=""><span class="hk">b</span>locked <span class="blk">&lt;BLOCKED&gt;</span></label>
+        </div>
+        <label class="opt redother"><input type="radio" name="redl" value="_custom">o<span class="hk">t</span>her: &lt;<input type="text" id="redcustom" maxlength="24" spellcheck="false" placeholder="your label">&gt; <span id="redprev" class="ph"></span></label>
+      </section>
+      <section class="panel pb p-win">
+        <div class="t"><i>┤</i>your redactions <span id="redcount" class="dim"></span><i>├</i></div>
+        <div id="redlist" class="fl"></div>
+      </section>
+    </div>
+    <div class="dlgfoot">
+      <button class="act pri" id="red-go" autofocus><span class="hk">r</span>redact</button>
+      <button class="act" id="red-cancel"><span class="hk">c</span>cancel</button>
+      <span class="hint"><b>enter</b> = redact · ✕ in the list removes one · <b>esc</b> closes</span>
     </div>
   </div>
 </section></dialog>
@@ -566,6 +617,9 @@ let wins=[{name:"scratch",text:""}],cur=0;
 function saveCur(){wins[cur].text=$("ta").value}
 function updateFlagPill(){const n=wins.filter(w=>w.flag).length;$("st-flag").innerHTML=n?'<span class="flagpill">⚠ '+n+' flagged</span> ':""}
 function setFlagBar(r,n){const bar=$("flagbar"),pane=document.querySelector(".p-clean");
+  bar.classList.toggle("manual",!!r.manual);pane.classList.toggle("manual",!!r.manual);
+  if(r.manual){bar.style.display="block";pane.classList.remove("flagged");$("livestat").classList.remove("flag");
+    bar.textContent="✎ REDACT NOTHING · this window is not washed automatically · only your "+(r.redactions||0)+" selection redaction"+(r.redactions===1?"":"s")+" apply · select text and press alt+k to redact it";return}
   if(r.flagged||r.withheld){bar.style.display="block";
     bar.textContent=r.withheld?"⛔ NO OUTPUT · "+r.why:"⚠ FLAGGED · "+r.why+" · "+(n?n+" likely spot"+(n>1?"s":"")+" outlined in red":"the engine did not say where, check it by eye")+" · review before you copy or download";
     pane.classList.add("flagged")}
@@ -580,10 +634,12 @@ async function checkWin(w){ /* flag status of a window that is not the current o
 function renderWins(){
   const w=$("wins");w.innerHTML="";
   wins.forEach((x,i)=>{const d=document.createElement("div");d.className="item"+(i===cur?" sel":"");
-    d.innerHTML='<span>'+i+':'+esc(x.name)+(i===cur?"*":"")+(x.flag?'<span class="wflag" title="'+esc(x.flag)+'">⚠</span>':"")+'</span>'+(wins.length>1?'<span class="x">✕</span>':"");
+    d.innerHTML='<span>'+i+':'+esc(x.name)+(i===cur?"*":"")+(x.flag?'<span class="wflag" title="'+esc(x.flag)+'">⚠</span>':"")+(x.manual?'<span class="wman" title="redact nothing: only your selections">✎</span>':"")+'</span>'+(wins.length>1?'<span class="x">✕</span>':"");
     d.onclick=e=>{if(e.target.classList.contains("x")){closeWin(i);return}switchWin(i)};w.appendChild(d)});
-  updateFlagPill();
+  updateFlagPill();$("manual").checked=!!(wins[cur]&&wins[cur].manual);
 }
+function toggleManual(on){wins[cur].manual=on===undefined?!wins[cur].manual:on;renderWins();
+  log(wins[cur].manual?"redact nothing: "+wins[cur].name+" is no longer washed automatically; select text and press alt+k to redact it":"auto wash back on for "+wins[cur].name,wins[cur].manual?"w":"g");preview(true)}
 function switchWin(i){saveCur();cur=i;$("ta").value=wins[i].text;renderWins();preview(true)}
 function newWin(name,text){saveCur();wins.push({name:name||"scratch-"+wins.length,text:text||""});cur=wins.length-1;$("ta").value=wins[cur].text;renderWins();preview(true)}
 function closeWin(i){saveCur();wins.splice(i,1);if(i<cur)cur--;if(cur>=wins.length)cur=wins.length-1;$("ta").value=wins[cur].text;renderWins();preview(true)}
@@ -600,8 +656,8 @@ let inflight=false,again=false,timerPending=false,listGen=0;
 const washMemo=new WeakMap();   /* window -> {t, gen, r}: switching windows or toggling wrap does not re-wash unchanged text */
 function relist(){listGen++;preview(true)}   /* blacklist / allow / block changed: every memo is stale */
 window.addEventListener("focus",()=>{listGen++});   /* terms may have been added elsewhere (CLI, hooks) while we were in the background */
-async function washFor(w,t){const m=washMemo.get(w);if(m&&m.t===t&&m.gen===listGen)return m.r;
-  const gen=listGen,r=await api("/api/preview",{text:t});washMemo.set(w,{t,gen,r});return r}
+async function washFor(w,t){const man=!!w.manual,m=washMemo.get(w);if(m&&m.t===t&&m.gen===listGen&&m.man===man)return m.r;
+  const gen=listGen,r=await api("/api/preview",{text:t,manual:man});washMemo.set(w,{t,gen,man,r});return r}
 function isWashing(){return timerPending||inflight}
 function estSecs(n){const w=Math.max(1,Math.min(16,(navigator.hardwareConcurrency||2)-1));return Math.max(1,Math.round(n/1e6*1.2/(n>=1e6?w:1)+0.5))}   /* ~1.2 s per MB per core; big texts are washed in parallel */
 function preview(now){
@@ -610,7 +666,7 @@ function preview(now){
 }
 async function washNow(){
   if(inflight){again=true;return}
-  inflight=true;const n=$("ta").value.length,memo=washMemo.get(wins[cur]),hit=memo&&memo.t===$("ta").value&&memo.gen===listGen,done=n>1e6&&!hit?busy("washing "+fmtBytes(n)+" ("+$("ta").value.split("\n").length+" lines), about "+estSecs(n)+" s ..."):null;const t0=performance.now();
+  inflight=true;const n=$("ta").value.length,memo=washMemo.get(wins[cur]),hit=memo&&memo.t===$("ta").value&&memo.gen===listGen&&memo.man===!!wins[cur].manual,done=n>1e6&&!hit?busy("washing "+fmtBytes(n)+" ("+$("ta").value.split("\n").length+" lines), about "+estSecs(n)+" s ..."):null;const t0=performance.now();
   try{
     const my=seq,t=$("ta").value;
       if(!t.trim()){$("live").textContent="";$("livestat").textContent="";wins[cur].flag="";setFlagBar({},0);renderWins();lastOut="";last={red:0,sec:0,bl:0,lines:0,chars:0,withheld:false,flagged:false,why:""};renderStats();return}
@@ -620,7 +676,8 @@ async function washNow(){
         $("live").innerHTML=wrapOn()?ph(marked).split("\n").map(l=>'<div class="ln">'+l+"</div>").join(""):ph(marked);fitLines();
         wins[cur].flag=r.flagged?r.why:(r.withheld?"withheld: "+r.why:"");
         setFlagBar(r,(marked.match(/class="sus"/g)||[]).length);renderWins();
-        $("livestat").textContent=r.withheld?"· WITHHELD: "+r.why:(r.flagged?"· ⚠ FLAGGED":"· "+r.redactions+" redactions");
+        const nred=r.redactions+" redaction"+(r.redactions===1?"":"s");$("livestat").textContent=r.manual?"· ✎ MANUAL · "+nred:r.withheld?"· WITHHELD: "+r.why:(r.flagged?"· ⚠ FLAGGED":"· "+nred);
+        $("livestat").classList.toggle("man",!!r.manual);
         pushSpark(r.redactions);renderStats();
       }catch(e){if(my===seq){last.withheld=true;$("live").textContent="engine error: "+e.message+" (output blocked)";renderStats()}}
   }finally{inflight=false;if(done){done();log("washed "+fmtBytes(n)+" in "+((performance.now()-t0)/1000).toFixed(1)+" s","g")}if(again){again=false;washNow()}}
@@ -672,10 +729,34 @@ async function actBlacklist(){const s=taSel().replace(/ /g,"\n").trim();if(!s){l
   if(await addTerms([s]))relist()}
 async function actAllow(){const s=taSel().trim();if(!s||/\s/.test(s)){log("select text on one line, no spaces","w");return}
   try{const r=await api("/api/allow",{term:s});log("allowed this session: "+r.allowed+" item(s) — NOT redacted until reset","w");await status();relist()}catch(e){log(e.message,"e")}}
-async function actBlock(){const s=taSel().trim();if(!s){log("select a word or phrase in the dirty pane first","w");return}
-  try{const r=await api("/api/block",{term:s});log("blocked this session: "+r.blocked+" item(s) (memory only)","g");await status();relist()}catch(e){log(e.message,"e")}}
+/* redact selection as <LABEL>: every occurrence, this session, memory only. Works in auto and "redact nothing" windows. */
+function anySel(){const s=taSel();if(s.trim())return s;const ws=window.getSelection();
+  return ws&&ws.rangeCount&&$("live").contains(ws.anchorNode)?ws.toString():""}
+function normLabel(v){let l=String(v||"").replace(/[^A-Za-z0-9_]+/g,"_").replace(/^_+|_+$/g,"").toUpperCase().slice(0,24);if(l&&!/^[A-Z]/.test(l))l="X_"+l;return l}
+let redTerm="";
+function redChoice(){const r=document.querySelector("input[name=redl]:checked");if(!r)return "";return r.value==="_custom"?normLabel($("redcustom").value):r.value}
+async function redList(){try{const r=await api("/api/block/list",{});const l=$("redlist");l.innerHTML="";$("redcount").textContent="("+r.items.length+")";
+  if(!r.items.length){l.innerHTML='<div class="dim">none yet</div>';return}
+  r.items.forEach(it=>{const d=document.createElement("div");d.className="item";
+    d.innerHTML='<span>'+esc(it.term)+' → <span class="'+(it.label===BLOCKED?"blk":"ph")+'">&lt;'+esc(it.label)+'&gt;</span></span><span class="x" title="stop redacting this">✕</span>';
+    d.querySelector(".x").onclick=async()=>{await api("/api/block/remove",{term:it.term});log("no longer redacting: "+it.term,"w");await status();redList();relist()};l.appendChild(d)})}catch(e){log(e.message,"e")}}
+function actBlock(){const s=anySel().trim();if(!s){log("select a word or phrase in the dirty (or clean) pane first","w");return}
+  redTerm=s;$("redsel").textContent=s;const last=lsGet("redLabel","NAME");
+  const opt=document.querySelector('input[name=redl][value="'+last+'"]');
+  if(opt)opt.checked=true;else{document.querySelector("input[name=redl][value=_custom]").checked=true;$("redcustom").value=last}
+  $("redprev").textContent=normLabel($("redcustom").value)?"<"+normLabel($("redcustom").value)+">":"";
+  redList();$("reddlg").showModal()}
+$("redcustom").addEventListener("input",()=>{document.querySelector("input[name=redl][value=_custom]").checked=true;const l=normLabel($("redcustom").value);$("redprev").textContent=l?"<"+l+">":""});
+$("redcustom").addEventListener("focus",()=>{document.querySelector("input[name=redl][value=_custom]").checked=true});
+$("red-cancel").onclick=()=>$("reddlg").close();
+$("red-go").onclick=async()=>{const lab=redChoice();
+  if(document.querySelector("input[name=redl][value=_custom]").checked&&!lab){log("type a label for 'other' (letters, digits, _)","w");$("redcustom").focus();return}
+  try{const r=await api("/api/block",{term:redTerm,label:lab});lsSet("redLabel",lab||"");
+    log("redacting every \""+(redTerm.length>40?redTerm.slice(0,40)+"…":redTerm)+"\" as <"+r.label+"> (this session, memory only)","g");
+    $("reddlg").close();await status();relist()}catch(e){log(e.message,"e")}};
 async function actReset(){await api("/api/allow/reset",{});await api("/api/block/reset",{});log("session allow/block lists cleared","g");await status();relist()}
 for(const id of ["b-bl","b-allow","b-block"])$(id).onmousedown=e=>e.preventDefault();
+$("manual").onchange=()=>toggleManual($("manual").checked);
 $("b-bl").onclick=actBlacklist;$("b-allow").onclick=actAllow;$("b-block").onclick=actBlock;$("b-reset").onclick=actReset;
 $("b-terms").onclick=()=>{$("termbox").value="";$("termdlg").showModal();$("termbox").focus()};
 $("termdlg").addEventListener("close",async()=>{if($("termdlg").returnValue!=="ok")return;
@@ -685,9 +766,9 @@ $("termdlg").addEventListener("close",async()=>{if($("termdlg").returnValue!=="o
 function download(name,blob){const a=document.createElement("a");a.href=URL.createObjectURL(blob);a.download=name;document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},500)}
 function cleanName(n){const i=n.lastIndexOf(".");return i>0?n.slice(0,i)+".clean"+n.slice(i):n+".clean.txt"}
 async function actCopy(){if(isWashing()){log("still washing the latest text; copy again when the spinner is gone","w");return}if(last.withheld){log("nothing to copy: the engine returned no usable output ("+last.why+")","e");return}
-  try{await navigator.clipboard.writeText(lastOut);if(last.flagged)log("copied "+lastOut.length+" chars, FLAGGED: "+last.why+" - review it","w");else log("copied "+lastOut.length+" chars of clean text","g")}catch(e){log("clipboard blocked by browser","e")}}
+  try{await navigator.clipboard.writeText(lastOut);if(wins[cur].manual)log("copied "+lastOut.length+" chars. REDACT NOTHING: only your "+last.red+" selection redactions were applied","w");else if(last.flagged)log("copied "+lastOut.length+" chars, FLAGGED: "+last.why+" - review it","w");else log("copied "+lastOut.length+" chars of clean text","g")}catch(e){log("clipboard blocked by browser","e")}}
 function actDownload(){if(isWashing()){log("still washing the latest text; download again when the spinner is gone","w");return}if(last.withheld){log("nothing to download: the engine returned no usable output ("+last.why+")","e");return}if(!lastOut){log("nothing to download","w");return}
-  const n=wins[cur].name,nm=cleanName(n.includes(".")?n:n+".txt");download(nm,new Blob([lastOut],{type:"text/plain"}));log("downloaded "+nm+(last.flagged?" (FLAGGED: "+last.why+" - review it)":""),last.flagged?"w":"g")}
+  const n=wins[cur].name,nm=cleanName(n.includes(".")?n:n+".txt");download(nm,new Blob([lastOut],{type:"text/plain"}));log("downloaded "+nm+(wins[cur].manual?" (REDACT NOTHING: only your "+last.red+" selection redactions applied)":"")+(last.flagged?" (FLAGGED: "+last.why+" - review it)":""),last.flagged?"w":"g")}
 $("b-copy").onclick=actCopy;$("b-dl").onclick=actDownload;
 $("b-clear").onclick=()=>{$("ta").value="";saveCur();preview(true);log("window cleared")};
 $("b-new").onclick=()=>newWin();
@@ -1123,7 +1204,7 @@ function loadDemo(){if(wins.length===1&&!wins[0].text&&wins[0].name==="scratch")
 $("b-demo").onclick=loadDemo;
 
 /* ---------- keyboard: alt+letter ---------- */
-const KEYS={b:actBlacklist,e:()=>$("b-terms").click(),a:actAllow,k:actBlock,r:actReset,y:actCopy,d:actDownload,o:()=>$("fi").click(),i:()=>$("fimg").click(),s:()=>$("fstrip").click(),p:()=>$("ffolder").click(),n:()=>newWin(),x:()=>$("b-clear").click(),m:loadDemo,h:()=>$("b-theme").click(),w:()=>{$("wrap").checked=!$("wrap").checked;applyWrap();log("word wrap "+(wrapOn()?"on":"off"))}};
+const KEYS={b:actBlacklist,e:()=>$("b-terms").click(),a:actAllow,k:actBlock,r:actReset,y:actCopy,d:actDownload,o:()=>$("fi").click(),i:()=>$("fimg").click(),s:()=>$("fstrip").click(),p:()=>$("ffolder").click(),n:()=>newWin(),x:()=>$("b-clear").click(),m:loadDemo,h:()=>$("b-theme").click(),w:()=>{$("wrap").checked=!$("wrap").checked;applyWrap();log("word wrap "+(wrapOn()?"on":"off"))},t:()=>toggleManual()};
 /* while a dialog is open it owns the keyboard: alt+letter presses the red letter of a button/label in THAT dialog (never an action behind it),
    enter runs its primary (.act.pri) button if the dialog says data-enter. */
 function dlgKeys(d,e){

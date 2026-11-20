@@ -2,6 +2,17 @@
 
 Versioning: semver. Every release = a commit, an annotated `vX.Y.Z` tag, and an AppImage (+ sha256) attached to the Gitea release.
 
+## 0.4.6
+- **Redact nothing** (`[ ] redact nothing` in the clean pane's title, alt+t, per window): pull text in and the engine does NOT wash it; only what you redact by
+  selection applies. Shown as a caution in amber (banner above the panes, amber clean-pane border, `✎ MANUAL` in the title, `✎` in the window list); copy and
+  download log a reminder. Other windows keep washing automatically.
+- **Redact selection as…** (alt+k, replaces "block (session)"): pick the mask — `<NAME>`, `<USER>`, `<EMAIL>`, `<PHONE>`, `<ADDRESS>`, `<DOMAIN>`, `<HOST>`,
+  `<IP>`, `<ORG>`, `<ID>`, `<SECRET>`, `<BLOCKED>` — or type your own (`street name` -> `<STREET_NAME>`). Every occurrence (whole word, any case), every window,
+  until you reset the session lists; memory only. The last mask is remembered (alt+k, Enter). The dialog lists your redactions with ✕ to remove one. Selections
+  work in the dirty pane or the clean pane, and in normal windows too (on top of the engine).
+- Self-test: redact nothing + `<NAME>` through the real window; the new dialog in the design checks. Unit tests for labels, removal, reset, manual mode
+  (never runs the engine, even for big texts) and labels reaching the parallel workers.
+
 ## 0.4.5 (speed)
 - **Big texts are washed in parallel**: over 1 MB, the text is cut at safe record boundaries (never inside a PEM key, a Docker `Binds` list, a k8s `hostPath`, an
   indented/continued block or after a line that opens one) and washed by worker processes (`laundromat.py _chunk`, same engine, same session allow/block lists).

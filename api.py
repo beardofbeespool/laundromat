@@ -10,7 +10,7 @@ import threading
 import core
 import strip
 
-VERSION = "0.4.5"
+VERSION = "0.4.6"
 IMG = {}
 IMG_LOCK = threading.Lock()
 
@@ -42,8 +42,9 @@ def handle(route, p):
         raw = str(p.get("text", ""))
         if len(raw) > core.MAX_TEXT_BYTES:
             raise core.UserError("Too large for the window (64 MB); use the CLI: Laundromat.AppImage wash FILE.")
-        out, info = core.sanitize_info(raw)
-        return {"text": out, "withheld": bool(info.get("withheld")), "flagged": bool(info.get("flagged")), "why": info.get("why", ""),
+        manual = bool(p.get("manual"))
+        out, info = core.sanitize_info(raw, manual=manual)
+        return {"text": out, "manual": manual, "withheld": bool(info.get("withheld")), "flagged": bool(info.get("flagged")), "why": info.get("why", ""),
                 "redactions": core.redactions(raw, out), "secret_hits": info.get("secret_hits", 0),
                 "blacklist_hits": info.get("blacklist_hits", 0)}
     if route == "/api/blacklist/add":
@@ -54,7 +55,11 @@ def handle(route, p):
         core.allow_reset()
         return {"allowed": 0}
     if route == "/api/block":
-        return {"blocked": core.block_add(p.get("term", ""))}
+        return {"blocked": core.block_add(p.get("term", ""), p.get("label")), "label": core.norm_label(p.get("label")) or "BLOCKED"}
+    if route == "/api/block/list":
+        return {"items": core.block_list()}
+    if route == "/api/block/remove":
+        return {"blocked": core.block_remove(p.get("term", ""))}
     if route == "/api/block/reset":
         core.block_reset()
         return {"blocked": 0}

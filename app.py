@@ -749,6 +749,8 @@ def main():
                 steps.append(wheel)
                 steps.append(close_editor)
             fake = "[new File([new Uint8Array(40)],'a.jpg',{type:'image/jpeg'}),new File([new Uint8Array(40)],'b.jpg',{type:'image/jpeg'})]"
+            steps.append(dialog("redact selection", "(function(){var t=document.getElementById('ta');t.value='Name: Jordan Rivera';t.focus();t.setSelectionRange(6,19);actBlock()})();0",
+                                "document.getElementById('reddlg').close();0"))
             steps.append(dialog("add terms", "document.getElementById('b-terms').click();0", "document.getElementById('termdlg').close();0"))
             steps.append(dialog("what are we washing", "imgMode=null;routeImages(%s,null);0" % fake, "document.getElementById('imgchoice').close();0"))
             steps.append(dialog("strip metadata", "archiveInfo=[{file:{name:'x.zip'},name:'x.zip',photos:6,others:[{name:'a.json'},{name:'b.mp4'}],unsup:[{name:'c.heic'}],junk:2}];openStrip(%s);0" % fake,
@@ -805,6 +807,27 @@ def main():
                         page.runJavaScript("document.getElementById('ta').scrollTop=40;0")
                         QTimer.singleShot(500, lambda: page.runJavaScript(js2, got2))
                     QTimer.singleShot(1500, lambda: page.runJavaScript(probe, lambda raw: scrolled(json.loads(raw))))
+                def manual_check():
+                    """'redact nothing' leaves the text alone except the user's selection, which is redacted with the chosen mask."""
+                    page.runJavaScript("newWin('manual.txt','Name: Jordan Rivera mail alice.example@example.com');toggleManual(true);0")
+                    probe = ("JSON.stringify({live:document.getElementById('live').innerText,bar:document.getElementById('flagbar').className,"
+                             "shown:document.getElementById('flagbar').style.display})")
+
+                    def step2(d1):
+                        page.runJavaScript("api('/api/block',{term:'Jordan Rivera',label:'name'}).then(function(){relist()});0")
+
+                        def step3(d2):
+                            good = ("alice.example@example.com" in d1["live"] and "Jordan Rivera" in d1["live"] and "manual" in d1["bar"] and d1["shown"] == "block"
+                                    and "<NAME>" in d2["live"] and "Jordan Rivera" not in d2["live"] and "alice.example@example.com" in d2["live"])
+                            print("redact nothing + 'redact selection as <NAME>':", "yes" if good else "NO")
+                            if shot:
+                                view.grab().save(os.path.join(os.path.dirname(shot), "manual-mode.png"))
+                            state["good"] = state["good"] and good
+                            page.runJavaScript("api('/api/block/reset',{}).then(function(){toggleManual(false)});0")
+                            QTimer.singleShot(1500, next_stage)
+                        QTimer.singleShot(1500, lambda: page.runJavaScript(probe, lambda raw: step3(json.loads(raw))))
+                    QTimer.singleShot(1500, lambda: page.runJavaScript(probe, lambda raw: step2(json.loads(raw))))
+
                 def big_check():
                     """A 3 MB / 20k-line file (the 8 MB limit is gone): washed once with a spinner; copy/download refuse stale output while it runs."""
                     page.runJavaScript("(function(){var L=[];for(var i=0;i<20000;i++)L.push('2026-11-17 INFO req '+i+' user=u'+i+'@example.com from 203.0.113.'+(i%250)+' padding padding padding padding padding padding padding');"
@@ -833,7 +856,7 @@ def main():
                         sd_ok = save_start_dir("notes.clean.log") == tmp and save_start_dir("IMG_9.clean.jpg") == os.path.join(tmp, "tree", "sub")
                         print("save dialog starts in the original file's folder:", "yes" if sd_ok else "NO")
                         state["good"] = state["good"] and sd_ok
-                        next_stage()
+                        manual_check()
                     page.runJavaScript(js, got)
                 page.runJavaScript("setTheme('navy');0")
                 QTimer.singleShot(1200, check_theme)

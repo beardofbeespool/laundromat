@@ -130,6 +130,11 @@ States: **hover** = solid selection bar (rows) or accent border (inline). **focu
 
 `#app` is a grid: top banner / `#mid` / footer, `gap:14px`. `#mid` = left column (flagbar, split dirty|clean panes, console 138px) + the 300px side column
 (stats, windows, actions). The side column scrolls (never overlaps) when the window is shorter than its content; the windows list shrinks first.
+**Redact nothing** (`[ ] redact nothing` in the clean pane's title, alt+t, per window): the engine does not run for that window; only the user's selection
+redactions apply. It is a caution the user chose, so it uses the amber `--g4`, never the alarm red: the flag bar turns amber (`#flagbar.manual`, text in `--sel-fg`),
+the clean pane's border turns amber, its title says `✎ MANUAL`, and the window list marks the window with `✎`. Copy/download log a reminder.
+**Redact selection as…** (alt+k) is the place to choose a mask: `<NAME>`, `<EMAIL>`, `<DOMAIN>`… or a custom label typed in (normalised to `<LIKE_THIS>`);
+masks render as `.ph` chips, `<BLOCKED>` as a `.blk` chip. The same dialog lists the session's redactions with ✕ to remove one.
 **Word wrap** (`[ ] wrap` in the dirty pane's title, alt+w, remembered) wraps both panes. Alignment still holds: the clean pane renders one `.ln` block per line,
 padded to the height its dirty line wraps to (measured with a hidden mirror of the textarea), and sync scroll maps by line and fraction of line instead of by pixel.
 A clean line can only end up taller than its dirty line if a placeholder is longer than the text it replaced; the scroll mapping keeps the top of the view in step anyway.

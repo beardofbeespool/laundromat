@@ -9,7 +9,7 @@ Open the AppImage (`dist/` after a build, or the latest Gitea release). Themes: 
 
 ## The window
 Side-by-side DIRTY and CLEAN (live), synced scrolling (tick box), word wrap (tick box or alt+w; lines stay aligned), draggable divider, tmux-style windows, drag-and-drop files, console log, stats meters.
-Actions (Alt+letter): blacklist selection (hashed, persistent) · add terms · allow (session) · block (session, memory only) · copy / download clean · open files · wash an image · demo (fake data) · theme.
+Actions (Alt+letter): blacklist selection (hashed, persistent) · add terms · allow (session) · redact selection as `<NAME>`/`<DOMAIN>`/your own label (session, memory only) · redact nothing (alt+t: this window is not washed, only your selections are) · copy / download clean · open files · wash an image · demo (fake data) · theme.
 Images: metadata stripped, OCR redaction (normal/inverted/sparse), draw extra black boxes, per-image approval before download, full resolution kept. Faces, handwriting and logos are NOT detected.
 If the engine suspects a leftover, the output is still shown (redacted) with a FLAGGED warning and red outlines on likely culprits; only a real engine error blocks. `wash --strict` withholds everything instead.
 

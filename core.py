@@ -37,6 +37,7 @@ MAX_CLI_TEXT_BYTES = 2_000_000_000   # `laundromat wash FILE`: no practical limi
 PH_RE = re.compile(r"<[A-Z0-9_]+>")
 ENGINE_LOCK = threading.Lock()
 SESSION_BLOCK = []  # memory only; never written anywhere
+SESSION_LABEL = {}  # lower-case term -> placeholder label for it (NAME -> <NAME>); no entry = the engine's <BLOCKED>. Memory only.
 STRICT = False      # True (CLI --strict, tools/wash): a suspected leftover withholds ALL output. False: best effort + a warning.
 
 
@@ -53,15 +54,28 @@ class OcrError(UserError):
 
 
 # --------------------------------------------------------------------------- text
+def norm_label(label):
+    """'street name' -> 'STREET_NAME' (what the placeholder <...> may contain); '' = the default <BLOCKED>."""
+    lab = re.sub(r"[^A-Za-z0-9_]+", "_", str(label or "")).strip("_").upper()[:24]
+    if lab and not lab[0].isalpha():
+        lab = "X_" + lab
+    return lab
+
+
 def apply_session_block(text):
     tok = str(getattr(engine, "BLOCKED", "<BLOCKED>"))
     for t in sorted(list(SESSION_BLOCK), key=len, reverse=True):
-        text = re.sub(r"(?<!\w)%s(?!\w)" % re.escape(t), lambda m: tok, text, flags=re.I)
+        lab = SESSION_LABEL.get(t.lower())
+        rep = "<%s>" % lab if lab else tok
+        text = re.sub(r"(?<!\w)%s(?!\w)" % re.escape(t), lambda m: rep, text, flags=re.I)
     return text
 
 
-def sanitize_info(text, strict=None):
-    """-> (washed_text, info). Big texts are washed in parallel chunks (see _parallel_info); the result is the same as one pass."""
+def sanitize_info(text, strict=None, manual=False):
+    """-> (washed_text, info). Big texts are washed in parallel chunks (see _parallel_info); the result is the same as one pass.
+    manual=True ("redact nothing"): the engine is NOT run; only the user's own selection redactions (session block list) apply."""
+    if manual:
+        return apply_session_block(text.replace("\x00", "")), {"withheld": False, "flagged": False, "why": "", "manual": True}
     if strict is None:
         strict = STRICT
     if len(text) >= PARALLEL_MIN and engine is not None and os.environ.get("LAUNDROMAT_NO_PARALLEL") != "1":
@@ -173,6 +187,8 @@ def wash_chunk_payload(p):
     if engine is not None and hasattr(engine, "SESSION_ALLOW"):
         engine.SESSION_ALLOW[:] = allow
     SESSION_BLOCK[:] = [str(b) for b in p.get("block", [])]
+    SESSION_LABEL.clear()
+    SESSION_LABEL.update({str(k): str(v) for k, v in p.get("labels", {}).items()})
     out, info = _sanitize_one(p["text"], bool(p.get("strict")))
     return {"text": out, "info": info}
 
@@ -187,7 +203,7 @@ def _parallel_info(text, strict):
     if len(pieces) < 2:
         raise _NoParallel()
     allow = sorted(getattr(engine, "SESSION_ALLOW", []), key=len, reverse=True)
-    payload = {"allow": allow, "block": list(SESSION_BLOCK), "strict": bool(strict)}
+    payload = {"allow": allow, "block": list(SESSION_BLOCK), "labels": dict(SESSION_LABEL), "strict": bool(strict)}
 
     def run(piece):
         data = json.dumps(dict(payload, text=piece)).encode("utf-8")
@@ -311,19 +327,40 @@ def allow_reset():
         engine.SESSION_ALLOW.clear()
 
 
-def block_add(term):
+def block_add(term, label=None):
+    """Redact every occurrence of term (whole word, any case) for this session, as <LABEL> (default <BLOCKED>). Re-adding changes the label."""
     t = " ".join(str(term).split())
     if not 2 <= len(t) <= 200:
         raise UserError("Select 2-200 characters.")
+    lab = norm_label(label)
     with ENGINE_LOCK:
         if t.lower() not in [x.lower() for x in SESSION_BLOCK]:
             SESSION_BLOCK.append(t)
+        if lab:
+            SESSION_LABEL[t.lower()] = lab
+        else:
+            SESSION_LABEL.pop(t.lower(), None)
+        return len(SESSION_BLOCK)
+
+
+def block_list():
+    with ENGINE_LOCK:
+        tok = str(getattr(engine, "BLOCKED", "<BLOCKED>")).strip("<>")
+        return [{"term": t, "label": SESSION_LABEL.get(t.lower()) or tok} for t in SESSION_BLOCK]
+
+
+def block_remove(term):
+    with ENGINE_LOCK:
+        low = str(term).lower()
+        SESSION_BLOCK[:] = [x for x in SESSION_BLOCK if x.lower() != low]
+        SESSION_LABEL.pop(low, None)
         return len(SESSION_BLOCK)
 
 
 def block_reset():
     with ENGINE_LOCK:
         SESSION_BLOCK.clear()
+        SESSION_LABEL.clear()
 
 
 def counts():
