@@ -1,6 +1,6 @@
 # Changelog
 
-Versioning: semver. Every release = a commit, an annotated `vX.Y.Z` tag, and an AppImage (+ sha256) attached to the Gitea release.
+Versioning: semver. Every release = a commit, an annotated `vX.Y.Z` tag, and an AppImage (+ sha256) attached to the release on Gitea and GitHub.
 
 ## 0.4.6
 - **Redact nothing** (`[ ] redact nothing` in the clean pane's title, alt+t, per window): pull text in and the engine does NOT wash it; only what you redact by

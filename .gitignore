@@ -1,4 +1,4 @@
-# build + runtime artifacts (AppImages are published as Gitea release assets, not committed)
+# build + runtime artifacts (AppImages are published as Gitea/GitHub release assets, not committed)
 dist/
 packaging/build/
 packaging/cache/
